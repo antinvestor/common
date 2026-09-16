@@ -22,9 +22,14 @@ proto-lint: $(BIN)/buf
 proto-push: $(BIN)/buf
 	cd proto && buf push
 
+# Nested modules with their own go.mod. They are not reached by ./... at the
+# root, so every Go target walks them explicitly.
+MODULES := audit auditverify
+
 .PHONY: build
 build:
 	$(GO) build ./...
+	@for m in $(MODULES); do (cd $$m && $(GO) build ./...); done
 
 .PHONY: build-tools
 build-tools:
@@ -34,14 +39,17 @@ build-tools:
 .PHONY: test
 test:
 	$(GO) test -race -cover ./...
+	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && $(GO) test -race -cover ./...); done
 
 .PHONY: lint
 lint: $(BIN)/golangci-lint
 	$(GO) vet ./... && golangci-lint run
+	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && $(GO) vet ./... && golangci-lint run); done
 
 .PHONY: tidy
 tidy:
 	$(GO) mod tidy
+	@for m in $(MODULES); do (cd $$m && $(GO) mod tidy); done
 	cd tools/inject-permissions && $(GO) mod tidy
 	cd tools/generate-opl && $(GO) mod tidy
 

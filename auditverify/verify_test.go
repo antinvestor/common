@@ -96,19 +96,37 @@ func TestCanonical_MatchesServiceGoldenVector(t *testing.T) {
 	require.Equal(t, golden.EntryHash, auditverify.EntryHashV2(e, ""))
 }
 
-// chainBuilder signs a chain the way the audit service does.
+// chainBuilder signs a chain the way the audit service does. Rotate swaps
+// the signing key mid-chain so rotation can be exercised.
 type chainBuilder struct {
-	pub  ed25519.PublicKey
-	priv ed25519.PrivateKey
-	prev string
-	seq  int64
+	pub   ed25519.PublicKey
+	priv  ed25519.PrivateKey
+	keyID string
+	prev  string
+	seq   int64
+	// retired holds the keys this chain has rotated away from.
+	retired []*auditv1.SigningKey
 }
 
 func newChain(t *testing.T) *chainBuilder {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	return &chainBuilder{pub: pub, priv: priv}
+	return &chainBuilder{pub: pub, priv: priv, keyID: "k1"}
+}
+
+// rotate retires the current key and signs everything after it with a new one.
+func (c *chainBuilder) rotate(t *testing.T, keyID string) {
+	t.Helper()
+	c.retired = append(c.retired, c.key())
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	c.pub, c.priv, c.keyID = pub, priv, keyID
+}
+
+// keys returns every key the chain has used, retired ones first.
+func (c *chainBuilder) keys() []*auditv1.SigningKey {
+	return append(append([]*auditv1.SigningKey{}, c.retired...), c.key())
 }
 
 func (c *chainBuilder) entry(t *testing.T, action string) *auditv1.AuditEntryObject {
@@ -122,7 +140,7 @@ func (c *chainBuilder) entry(t *testing.T, action string) *auditv1.AuditEntryObj
 	e.SetAction(action)
 	e.SetResourceType("thing")
 	e.SetService("svc")
-	e.SetKeyId("k1")
+	e.SetKeyId(c.keyID)
 	e.SetCreatedAt(timestamppb.New(time.Date(2026, 9, 12, 12, 0, int(c.seq), 0, time.UTC)))
 	e.SetPreviousHash(c.prev)
 	e.SetEntryHash(auditverify.EntryHashV2(e, c.prev))
@@ -139,7 +157,7 @@ func (c *chainBuilder) checkpoint(t *testing.T, seq int64, hash string) *auditv1
 	cp.SetTenantId("tenant")
 	cp.SetSeq(seq)
 	cp.SetEntryHash(hash)
-	cp.SetKeyId("k1")
+	cp.SetKeyId(c.keyID)
 	cp.SetCreatedAt(timestamppb.New(time.Date(2026, 9, 12, 13, 0, 0, 0, time.UTC)))
 	raw, err := hex.DecodeString(auditverify.CheckpointHash(cp))
 	require.NoError(t, err)
@@ -149,13 +167,13 @@ func (c *chainBuilder) checkpoint(t *testing.T, seq int64, hash string) *auditv1
 
 func (c *chainBuilder) key() *auditv1.SigningKey {
 	k := &auditv1.SigningKey{}
-	k.SetKeyId("k1")
+	k.SetKeyId(c.keyID)
 	k.SetAlgorithm("ed25519")
 	k.SetPublicKey(hex.EncodeToString(c.pub))
 	return k
 }
 
-func header(start, end int64, startCP, endCP *auditv1.AuditCheckpoint, key *auditv1.SigningKey) *auditv1.ExportAuditEntriesResponse {
+func header(start, end int64, startCP, endCP *auditv1.AuditCheckpoint, keys ...*auditv1.SigningKey) *auditv1.ExportAuditEntriesResponse {
 	h := &auditv1.ExportAuditEntriesResponse_Header{}
 	h.SetTenantId("tenant")
 	h.SetStartSeq(start)
@@ -166,7 +184,7 @@ func header(start, end int64, startCP, endCP *auditv1.AuditCheckpoint, key *audi
 	if endCP != nil {
 		h.SetEndCheckpoint(endCP)
 	}
-	h.SetKeys([]*auditv1.SigningKey{key})
+	h.SetKeys(keys)
 	m := &auditv1.ExportAuditEntriesResponse{}
 	m.SetHeader(h)
 	return m
@@ -178,23 +196,36 @@ func entryMsg(e *auditv1.AuditEntryObject) *auditv1.ExportAuditEntriesResponse {
 	return m
 }
 
-func TestVerify_BundleFromGenesisAndFromCheckpoint(t *testing.T) {
-	c := newChain(t)
-	entries := make([]*auditv1.AuditEntryObject, 0, 10)
-	for i := range 10 {
-		entries = append(entries, c.entry(t, "act-"+string(rune('a'+i))))
-	}
-	cp5 := c.checkpoint(t, 5, entries[4].GetEntryHash())
-	cp10 := c.checkpoint(t, 10, entries[9].GetEntryHash())
-
-	// From genesis with the header's keys.
-	msgs := []*auditv1.ExportAuditEntriesResponse{header(1, 10, nil, cp10, c.key())}
+// bundle assembles a header plus entries, with the chain's keys published.
+func bundle(c *chainBuilder, start, end int64, startCP, endCP *auditv1.AuditCheckpoint,
+	entries ...*auditv1.AuditEntryObject) []*auditv1.ExportAuditEntriesResponse {
+	msgs := []*auditv1.ExportAuditEntriesResponse{header(start, end, startCP, endCP, c.keys()...)}
 	for _, e := range entries {
 		msgs = append(msgs, entryMsg(e))
 	}
+	return msgs
+}
+
+func chainOf(t *testing.T, n int) (*chainBuilder, []*auditv1.AuditEntryObject) {
+	t.Helper()
+	c := newChain(t)
+	entries := make([]*auditv1.AuditEntryObject, 0, n)
+	for i := range n {
+		entries = append(entries, c.entry(t, "act-"+string(rune('a'+i))))
+	}
+	return c, entries
+}
+
+func TestVerify_BundleFromGenesisAndFromCheckpoint(t *testing.T) {
+	c, entries := chainOf(t, 10)
+	cp5 := c.checkpoint(t, 5, entries[4].GetEntryHash())
+	cp10 := c.checkpoint(t, 10, entries[9].GetEntryHash())
+
+	msgs := bundle(c, 1, 10, nil, cp10, entries...)
 	rep, err := auditverify.Verify(msgs, auditverify.Options{TrustHeaderKeys: true})
 	require.NoError(t, err)
 	require.True(t, rep.Valid, rep.Reason)
+	require.NoError(t, rep.Err())
 	require.Equal(t, int64(10), rep.EntriesVerified)
 	require.Equal(t, int64(1), rep.CheckpointsVerified, "end checkpoint verified")
 	require.Equal(t, entries[9].GetEntryHash(), rep.EndHash)
@@ -208,10 +239,7 @@ func TestVerify_BundleFromGenesisAndFromCheckpoint(t *testing.T) {
 	require.True(t, rep.Valid)
 
 	// From checkpoint 5: entries 6..10.
-	partial := []*auditv1.ExportAuditEntriesResponse{header(6, 10, cp5, cp10, c.key())}
-	for _, e := range entries[5:] {
-		partial = append(partial, entryMsg(e))
-	}
+	partial := bundle(c, 6, 10, cp5, cp10, entries[5:]...)
 	rep, err = auditverify.Verify(partial, auditverify.Options{TrustHeaderKeys: true})
 	require.NoError(t, err)
 	require.True(t, rep.Valid, rep.Reason)
@@ -219,9 +247,15 @@ func TestVerify_BundleFromGenesisAndFromCheckpoint(t *testing.T) {
 	require.Equal(t, int64(2), rep.CheckpointsVerified)
 
 	// A bundle that starts mid-chain without a checkpoint cannot be verified.
-	_, err = auditverify.Verify(append([]*auditv1.ExportAuditEntriesResponse{header(6, 10, nil, nil, c.key())}, partial[1:]...),
-		auditverify.Options{TrustHeaderKeys: true})
+	_, err = auditverify.Verify(bundle(c, 6, 10, nil, nil, entries[5:]...), auditverify.Options{TrustHeaderKeys: true})
 	require.Error(t, err)
+
+	// A checkpoint held out of band must agree with the range.
+	rep, err = auditverify.Verify(msgs, auditverify.Options{TrustHeaderKeys: true,
+		Checkpoints: []*auditv1.AuditCheckpoint{cp5}})
+	require.NoError(t, err)
+	require.True(t, rep.Valid, rep.Reason)
+	require.Equal(t, int64(2), rep.CheckpointsVerified)
 
 	// File round trip.
 	var buf bytes.Buffer
@@ -231,56 +265,254 @@ func TestVerify_BundleFromGenesisAndFromCheckpoint(t *testing.T) {
 	require.True(t, rep.Valid)
 }
 
-func TestVerify_DetectsEveryKindOfTampering(t *testing.T) {
-	build := func(mutate func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse) *auditverify.Report {
-		c := newChain(t)
-		entries := make([]*auditv1.AuditEntryObject, 0, 4)
-		for range 4 {
-			entries = append(entries, c.entry(t, "create"))
-		}
-		msgs := mutate(entries, c)
-		rep, err := auditverify.Verify(msgs, auditverify.Options{TrustHeaderKeys: true})
-		require.NoError(t, err)
-		return rep
+// TestVerify_DetectsEveryTamperClass is the adversarial table: one case per
+// class in errors.go, each asserting the class, the sequence blamed, and the
+// sentinel a caller branches on.
+func TestVerify_DetectsEveryTamperClass(t *testing.T) {
+	cases := []struct {
+		name     string
+		class    auditverify.Class
+		sentinel error
+		seq      int64
+		// build returns the bundle to verify and the keys to trust (nil = header keys).
+		build func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring)
+	}{
+		{
+			name:  "a modified entry no longer hashes to its entry_hash",
+			class: auditverify.ClassEntryModified, sentinel: auditverify.ErrEntryModified, seq: 3,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				entries[2].SetAction("delete")
+				return bundle(c, 1, 4, nil, nil, entries...), nil
+			},
+		},
+		{
+			name:  "a removed entry leaves a hole in the sequence",
+			class: auditverify.ClassEntryRemoved, sentinel: auditverify.ErrEntryRemoved, seq: 2,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				return bundle(c, 1, 4, nil, nil, entries[0], entries[2], entries[3]), nil
+			},
+		},
+		{
+			name:  "a removed tail entry contradicts the header's end_seq",
+			class: auditverify.ClassEntryRemoved, sentinel: auditverify.ErrEntryRemoved, seq: 4,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				return bundle(c, 1, 4, nil, nil, entries[:3]...), nil
+			},
+		},
+		{
+			name:  "a reordered pair is told apart from a removal",
+			class: auditverify.ClassEntryReordered, sentinel: auditverify.ErrEntryReordered, seq: 3,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				return bundle(c, 1, 4, nil, nil, entries[0], entries[2], entries[1], entries[3]), nil
+			},
+		},
+		{
+			name:  "a forked chain links to a different predecessor",
+			class: auditverify.ClassChainForked, sentinel: auditverify.ErrChainForked, seq: 3,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 2)
+				// Branch: a second, differently-worded entry 3 is signed on
+				// top of a private continuation, then spliced in.
+				fork := *c
+				fork.entry(t, "branch-3")
+				forked := fork.entry(t, "branch-4")
+				forked.SetSeq(3)
+				forked.SetEntryHash(auditverify.EntryHashV2(forked, forked.GetPreviousHash()))
+				raw, err := hex.DecodeString(forked.GetEntryHash())
+				require.NoError(t, err)
+				forked.SetSignature(hex.EncodeToString(ed25519.Sign(c.priv, raw)))
+				return bundle(c, 1, 3, nil, nil, entries[0], entries[1], forked), nil
+			},
+		},
+		{
+			name:  "two entries claiming one sequence are a fork",
+			class: auditverify.ClassChainForked, sentinel: auditverify.ErrChainForked, seq: 2,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 3)
+				twin := c.entry(t, "twin")
+				twin.SetSeq(2)
+				return bundle(c, 1, 3, nil, nil, entries[0], entries[1], twin), nil
+			},
+		},
+		{
+			name:  "a signature by an unregistered key is refused",
+			class: auditverify.ClassUnregisteredKey, sentinel: auditverify.ErrUnregisteredKey, seq: 1,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 3)
+				// The bundle publishes its own key; the verifier pins the
+				// real one, so the forger's key id is simply not in the ring.
+				real, err := auditverify.NewKeyring(auditverify.Key{ID: "real", Public: c.pub})
+				require.NoError(t, err)
+				return bundle(c, 1, 3, nil, nil, entries...), real
+			},
+		},
+		{
+			name:  "a valid key used outside its rotation window is refused",
+			class: auditverify.ClassKeyNotValidForSeq, sentinel: auditverify.ErrKeyNotValidForSeq, seq: 3,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				ring, err := auditverify.NewKeyring(auditverify.Key{ID: "k1", Public: c.pub, FromSeq: 1, ToSeq: 2})
+				require.NoError(t, err)
+				return bundle(c, 1, 4, nil, nil, entries...), ring
+			},
+		},
+		{
+			name:  "a re-hashed entry fails the signature",
+			class: auditverify.ClassSignatureInvalid, sentinel: auditverify.ErrSignatureInvalid, seq: 2,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 3)
+				// The forger rewrites the content and recomputes the hash,
+				// but cannot produce a signature over it.
+				entries[1].SetAction("delete")
+				entries[1].SetEntryHash(auditverify.EntryHashV2(entries[1], entries[1].GetPreviousHash()))
+				return bundle(c, 1, 3, nil, nil, entries...), nil
+			},
+		},
+		{
+			name:  "a checkpoint that does not match its range is refused",
+			class: auditverify.ClassCheckpointMismatch, sentinel: auditverify.ErrCheckpointMismatch, seq: 4,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				bad := c.checkpoint(t, 4, entries[2].GetEntryHash())
+				return bundle(c, 1, 4, nil, bad, entries...), nil
+			},
+		},
+		{
+			name:  "a checkpoint for another tenant is refused",
+			class: auditverify.ClassCheckpointMismatch, sentinel: auditverify.ErrCheckpointMismatch, seq: 4,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 4)
+				other := c.checkpoint(t, 4, entries[3].GetEntryHash())
+				other.SetTenantId("other-tenant")
+				return bundle(c, 1, 4, nil, other, entries...), nil
+			},
+		},
+		{
+			name:  "an entry in an encoding this verifier cannot reproduce is refused",
+			class: auditverify.ClassUnsupportedCanonVersion, sentinel: auditverify.ErrUnsupportedCanonVersion, seq: 2,
+			build: func(t *testing.T) ([]*auditv1.ExportAuditEntriesResponse, *auditverify.Keyring) {
+				c, entries := chainOf(t, 3)
+				entries[1].SetCanonVersion(99)
+				return bundle(c, 1, 3, nil, nil, entries...), nil
+			},
+		},
 	}
-	all := func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse {
-		msgs := []*auditv1.ExportAuditEntriesResponse{header(1, 4, nil, nil, c.key())}
-		for _, e := range entries {
-			msgs = append(msgs, entryMsg(e))
-		}
-		return msgs
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msgs, ring := tc.build(t)
+			rep, err := auditverify.Verify(msgs, auditverify.Options{TrustHeaderKeys: ring == nil, Keyring: ring})
+			require.NoError(t, err, "a tampered bundle is a report, not an error")
+			require.False(t, rep.Valid)
+			require.Equal(t, tc.class, rep.Class)
+			require.Equal(t, tc.seq, rep.FirstInvalidSeq)
+			require.NotEmpty(t, rep.Reason)
+
+			// The caller branches on the typed error, not on the text.
+			err = rep.Err()
+			require.ErrorIs(t, err, tc.sentinel)
+			require.ErrorIs(t, err, auditverify.ErrTampered)
+			var broken *auditverify.BreakError
+			require.ErrorAs(t, err, &broken)
+			require.Equal(t, tc.class, broken.Class)
+			require.Equal(t, tc.seq, broken.Seq)
+		})
 	}
+}
 
-	rep := build(func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse {
-		entries[2].SetAction("delete")
-		return all(entries, c)
-	})
-	require.False(t, rep.Valid)
+func TestVerify_KeyRotationKeepsHistoryVerifiable(t *testing.T) {
+	// Six entries; the key rotates after the third, as it would on a real
+	// rotation: the retired key must still verify seq 1..3 (design G5).
+	c := newChain(t)
+	entries := make([]*auditv1.AuditEntryObject, 0, 6)
+	for i := range 6 {
+		if i == 3 {
+			c.rotate(t, "k2")
+		}
+		entries = append(entries, c.entry(t, "act"))
+	}
+	published := c.keys()
+	require.Len(t, published, 2)
+
+	ring, err := auditverify.KeyringFromProto(published)
+	require.NoError(t, err)
+	require.Equal(t, []string{"k1", "k2"}, ring.IDs())
+
+	rep, err := auditverify.Verify(bundle(c, 1, 6, nil, nil, entries...), auditverify.Options{Keyring: ring})
+	require.NoError(t, err)
+	require.True(t, rep.Valid, rep.Reason)
+	require.Equal(t, []string{"k1", "k2"}, rep.KeyIDs)
+
+	// The same chain under the sequence windows the rotation policy pins.
+	k1, k2 := published[0], published[1]
+	raw1, err := hex.DecodeString(k1.GetPublicKey())
+	require.NoError(t, err)
+	raw2, err := hex.DecodeString(k2.GetPublicKey())
+	require.NoError(t, err)
+	windowed, err := auditverify.NewKeyring(
+		auditverify.Key{ID: "k1", Public: raw1, FromSeq: 1, ToSeq: 3},
+		auditverify.Key{ID: "k2", Public: raw2, FromSeq: 4},
+	)
+	require.NoError(t, err)
+	rep, err = auditverify.Verify(bundle(c, 1, 6, nil, nil, entries...), auditverify.Options{Keyring: windowed})
+	require.NoError(t, err)
+	require.True(t, rep.Valid, rep.Reason)
+
+	// A ring that retires k1 one entry too early catches the boundary.
+	tooEarly, err := auditverify.NewKeyring(
+		auditverify.Key{ID: "k1", Public: raw1, FromSeq: 1, ToSeq: 2},
+		auditverify.Key{ID: "k2", Public: raw2, FromSeq: 4},
+	)
+	require.NoError(t, err)
+	rep, err = auditverify.Verify(bundle(c, 1, 6, nil, nil, entries...), auditverify.Options{Keyring: tooEarly})
+	require.NoError(t, err)
+	require.ErrorIs(t, rep.Err(), auditverify.ErrKeyNotValidForSeq)
 	require.Equal(t, int64(3), rep.FirstInvalidSeq)
-	require.Contains(t, rep.Reason, "entry_hash")
 
-	rep = build(func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse {
-		return all(append(entries[:1], entries[2:]...), c)
-	})
-	require.False(t, rep.Valid)
-	require.Equal(t, int64(3), rep.FirstInvalidSeq)
-	require.Contains(t, rep.Reason, "gap")
-
-	rep = build(func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse {
-		other := newChain(t)
-		msgs := all(entries, c)
-		msgs[0].GetHeader().SetKeys([]*auditv1.SigningKey{other.key()})
-		return msgs
-	})
-	require.False(t, rep.Valid)
+	// Time windows come off the published key list and are enforced too.
+	timed := &auditv1.SigningKey{}
+	timed.SetKeyId("k1")
+	timed.SetAlgorithm("ed25519")
+	timed.SetPublicKey(k1.GetPublicKey())
+	timed.SetRetiredAt(timestamppb.New(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)))
+	expired, err := auditverify.KeyringFromProto([]*auditv1.SigningKey{timed, k2})
+	require.NoError(t, err)
+	rep, err = auditverify.Verify(bundle(c, 1, 6, nil, nil, entries...), auditverify.Options{Keyring: expired})
+	require.NoError(t, err)
+	require.ErrorIs(t, rep.Err(), auditverify.ErrKeyNotValidForSeq)
 	require.Equal(t, int64(1), rep.FirstInvalidSeq)
-	require.Contains(t, rep.Reason, "signature")
+}
 
-	rep = build(func(entries []*auditv1.AuditEntryObject, c *chainBuilder) []*auditv1.ExportAuditEntriesResponse {
-		bad := c.checkpoint(t, 4, entries[3].GetEntryHash())
-		bad.SetEntryHash(entries[2].GetEntryHash())
-		return append([]*auditv1.ExportAuditEntriesResponse{header(1, 4, nil, bad, c.key())}, all(entries, c)[1:]...)
-	})
-	require.False(t, rep.Valid)
-	require.Contains(t, rep.Reason, "end checkpoint")
+func TestKeyring_RejectsMalformedKeys(t *testing.T) {
+	_, err := auditverify.NewKeyring(auditverify.Key{ID: "", Public: make([]byte, ed25519.PublicKeySize)})
+	require.Error(t, err)
+	_, err = auditverify.NewKeyring(auditverify.Key{ID: "k", Public: []byte("short")})
+	require.Error(t, err)
+	pub := make([]byte, ed25519.PublicKeySize)
+	_, err = auditverify.NewKeyring(auditverify.Key{ID: "k", Public: pub}, auditverify.Key{ID: "k", Public: pub})
+	require.ErrorContains(t, err, "declared twice")
+	bad := &auditv1.SigningKey{}
+	bad.SetKeyId("k")
+	bad.SetPublicKey("nothex")
+	_, err = auditverify.KeyringFromProto([]*auditv1.SigningKey{bad})
+	require.Error(t, err)
+}
+
+func TestVerifyCheckpoint_StandsAlone(t *testing.T) {
+	c, entries := chainOf(t, 3)
+	cp := c.checkpoint(t, 3, entries[2].GetEntryHash())
+	ring, err := auditverify.KeyringFromProto(c.keys())
+	require.NoError(t, err)
+	require.NoError(t, auditverify.VerifyCheckpoint(cp, ring))
+
+	cp.SetEntryHash(entries[1].GetEntryHash())
+	require.ErrorIs(t, auditverify.VerifyCheckpoint(cp, ring), auditverify.ErrCheckpointMismatch)
+
+	unknown, err := auditverify.NewKeyring(auditverify.Key{ID: "other", Public: c.pub})
+	require.NoError(t, err)
+	require.ErrorIs(t, auditverify.VerifyCheckpoint(cp, unknown), auditverify.ErrUnregisteredKey)
 }

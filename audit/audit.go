@@ -39,6 +39,23 @@
 // person it acts for:
 //
 //	ctx = audit.WithOnBehalfOf(ctx, memberProfileID)
+//
+// # Class-aware recording
+//
+// A producer whose IDL declares an audit class per method hands the classes
+// to the interceptor, which then records a required command before its
+// handler runs and fails it closed if the chain will not take it:
+//
+//	interceptor := audit.NewInterceptorWithOptions("finance", auditClient,
+//	    audit.WithClassMap(classes),            // procedure -> audit.Class
+//	    audit.WithFailureHandler(outbox.Park),  // park instead of failing closed
+//	    audit.WithDefaultSigningKey(keyID))
+//
+// Each required command produces a REQUESTED entry and a linked COMPLETED
+// or FAILED one, so an entry without an outcome reads as "asked, not done".
+// See class.go for the phases, the reserved detail keys, and the per-call
+// helpers WithClass, WithPhase, WithLinkedEntry, WithSigningKey and
+// WithTenant.
 package audit
 
 import (
@@ -104,6 +121,19 @@ type Entry struct {
 	// OccurredAt overrides receipt time (outbox replays).
 	OccurredAt time.Time
 
+	// Class, Phase and LinkedEntryID place the entry in the class-aware
+	// request/outcome protocol (see class.go).
+	Class         Class
+	Phase         Phase
+	LinkedEntryID string
+
+	// SigningKeyID asks the audit service to chain the entry under a named
+	// key; TenantID and PartitionID name the tenant for callers with no
+	// claims (an outbox drain).
+	SigningKeyID string
+	TenantID     string
+	PartitionID  string
+
 	// Arbitrary key-value details.
 	Details map[string]any
 
@@ -134,6 +164,13 @@ func ensureEntry(ctx context.Context) (context.Context, *Entry) {
 	}
 	e = &Entry{Details: map[string]any{}}
 	return context.WithValue(ctx, contextKey{}, e), e
+}
+
+// contextWithEntry returns ctx carrying e, replacing any entry already
+// there. The interceptor uses it to send a second, linked entry for the
+// outcome of a required command without disturbing the handler's own.
+func contextWithEntry(ctx context.Context, e *Entry) context.Context {
+	return context.WithValue(ctx, contextKey{}, e)
 }
 
 // initEntry pre-populates the context with an empty entry so handlers
@@ -294,10 +331,15 @@ const meterName = "antinvestor.audit"
 // Interceptor is a Connect RPC interceptor that captures audit entries
 // for non-idempotent RPCs whose caller is a person.
 type Interceptor struct {
-	serviceName string
-	auditClient auditv1connect.AuditServiceClient
-	config      Config
-	sender      *sender
+	serviceName  string
+	auditClient  auditv1connect.AuditServiceClient
+	config       Config
+	sender       *sender
+	classifier   Classifier
+	onFailure    FailureHandler
+	signingKeyID string
+	tenantID     string
+	partitionID  string
 }
 
 // NewInterceptor creates an audit interceptor with default config.
@@ -316,35 +358,138 @@ func NewInterceptorWithConfig(serviceName string, auditClient auditv1connect.Aud
 	if cfg == nil {
 		cfg = DefaultConfig{}
 	}
-	return &Interceptor{
-		serviceName: serviceName,
-		auditClient: auditClient,
-		config:      cfg,
-		sender:      newSender(serviceName, auditClient),
-	}
+	return NewInterceptorWithOptions(serviceName, auditClient, WithConfig(cfg))
 }
 
 func (a *Interceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if a.config.AuditShouldSkipRPC(req.Spec()) {
+		class := a.classOf(req.Spec())
+		if class == ClassNotApplicable {
 			return next(ctx, req)
 		}
-		actorCtx := ctx
-		start := time.Now()
-		ctx = initEntry(ctx)
-		if e := entryFromContext(ctx); e != nil {
-			e.IPAddress = extractIPAddress(req.Header())
-			e.UserAgent = req.Header().Get("User-Agent")
-		}
+		return a.audited(ctx, class, req.Spec().Procedure, req.Header(),
+			func(ctx context.Context) (connect.AnyResponse, error) { return next(ctx, req) })
+	}
+}
 
-		resp, err := next(ctx, req)
+// audited runs call under the audit protocol for its class.
+//
+// For ClassBestEffort the entry is recorded once, after the handler, so the
+// handler's enrichment (including WithOnBehalfOf, which decides whether a
+// service-account caller is audited at all) is on it.
+//
+// For ClassRequired the chain must hold the request before the work
+// happens, so a REQUESTED entry is recorded first — from the caller's
+// claims alone, since no handler has run yet — and a linked COMPLETED or
+// FAILED entry follows with the enrichment. A refused REQUESTED entry goes
+// to the FailureHandler, which by default fails the RPC closed.
+func (a *Interceptor) audited(
+	ctx context.Context,
+	class Class,
+	procedure string,
+	header http.Header,
+	call func(context.Context) (connect.AnyResponse, error),
+) (connect.AnyResponse, error) {
+	actorCtx := ctx
+	start := time.Now()
+	ctx = initEntry(ctx)
+	if e := entryFromContext(ctx); e != nil {
+		e.IPAddress = extractIPAddress(header)
+		e.UserAgent = header.Get("User-Agent")
+		a.applyDefaults(e, class)
+	}
 
-		// The actor is resolved after the handler ran so WithOnBehalfOf is
-		// visible; claims come from the original context.
+	if class != ClassRequired {
+		resp, err := call(ctx)
 		if actor, ok := ResolveActor(ctx); ok {
-			a.sender.record(actorCtx, ctx, actor, req.Spec().Procedure, start, err)
+			a.send(actorCtx, ctx, actor, procedure, start, err)
 		}
 		return resp, err
+	}
+
+	requestedID, err := a.recordRequested(actorCtx, ctx, procedure, start)
+	if err != nil {
+		return nil, err
+	}
+	resp, callErr := call(ctx)
+	a.recordOutcome(actorCtx, ctx, requestedID, procedure, start, callErr)
+	return resp, callErr
+}
+
+// recordRequested writes the REQUESTED entry of a required command and
+// returns its id so the outcome can link to it. A caller who is not a
+// person produces no entry and no error: the actor rule still decides who
+// the chain records.
+func (a *Interceptor) recordRequested(actorCtx, ctx context.Context, procedure string, start time.Time) (string, error) {
+	actor, ok := ResolveActor(ctx)
+	if !ok {
+		return "", nil
+	}
+	e := entryFromContext(ctx)
+	if e == nil {
+		return "", nil
+	}
+	if e.EntryID == "" {
+		e.EntryID = newEntryID()
+	}
+	e.Class, e.Phase = ClassRequired, PhaseRequested
+	req := a.sender.buildRequest(actorCtx, actor, e, procedure, nil)
+	a.sender.log(actorCtx, actor, req, procedure, start, nil)
+	if derr := a.sender.deliver(actorCtx, req); derr != nil {
+		if herr := a.onFailure(actorCtx, req, ClassRequired, derr); herr != nil {
+			util.Log(actorCtx).WithError(derr).WithField("audit", true).WithField("procedure", procedure).
+				Error("AUDIT_REQUIRED entry not accepted; refusing the command")
+			return "", herr
+		}
+		util.Log(actorCtx).WithError(derr).WithField("audit", true).WithField("procedure", procedure).
+			Warn("AUDIT_REQUIRED entry not accepted; parked by the failure handler")
+	}
+	return e.EntryID, nil
+}
+
+// recordOutcome writes the best-effort COMPLETED or FAILED entry linked to
+// the REQUESTED one, so an entry without an outcome reads as "asked, not
+// done".
+func (a *Interceptor) recordOutcome(actorCtx, ctx context.Context, requestedID, procedure string, start time.Time, callErr error) {
+	if requestedID == "" {
+		return
+	}
+	actor, ok := ResolveActor(ctx)
+	if !ok {
+		return
+	}
+	e := entryFromContext(ctx)
+	if e == nil {
+		return
+	}
+	outcome := *e
+	outcome.EntryID = newEntryID()
+	outcome.LinkedEntryID = requestedID
+	outcome.Class = ClassBestEffort
+	outcome.Phase = PhaseCompleted
+	if callErr != nil {
+		outcome.Phase = PhaseFailed
+	}
+	a.send(actorCtx, contextWithEntry(ctx, &outcome), actor, procedure, start, callErr)
+}
+
+// send records one entry and hands a refusal to the FailureHandler, whose
+// error is logged and dropped: a best-effort entry never fails a command.
+func (a *Interceptor) send(actorCtx, enriched context.Context, actor Actor, procedure string, start time.Time, callErr error) {
+	e := entryFromContext(enriched)
+	req := a.sender.buildRequest(actorCtx, actor, e, procedure, callErr)
+	a.sender.log(actorCtx, actor, req, procedure, start, callErr)
+	derr := a.sender.deliver(actorCtx, req)
+	if derr == nil {
+		return
+	}
+	class := ClassBestEffort
+	if e != nil && e.Class != "" {
+		class = e.Class
+	}
+	if herr := a.onFailure(actorCtx, req, class, derr); herr != nil {
+		util.Log(actorCtx).WithError(herr).WithField("audit", true).WithField("procedure", procedure).
+			Warn("audit entry not delivered; structured log is the only record")
 	}
 }
 
@@ -354,20 +499,13 @@ func (a *Interceptor) WrapStreamingClient(next connect.StreamingClientFunc) conn
 
 func (a *Interceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if a.config.AuditShouldSkipRPC(conn.Spec()) {
+		class := a.classOf(conn.Spec())
+		if class == ClassNotApplicable {
 			return next(ctx, conn)
 		}
-		actorCtx := ctx
-		start := time.Now()
-		ctx = initEntry(ctx)
-		if e := entryFromContext(ctx); e != nil {
-			e.IPAddress = extractIPAddress(conn.RequestHeader())
-			e.UserAgent = conn.RequestHeader().Get("User-Agent")
-		}
-		err := next(ctx, conn)
-		if actor, ok := ResolveActor(ctx); ok {
-			a.sender.record(actorCtx, ctx, actor, conn.Spec().Procedure, start, err)
-		}
+		// A stream is audited like a single command at open time.
+		_, err := a.audited(ctx, class, conn.Spec().Procedure, conn.RequestHeader(),
+			func(ctx context.Context) (connect.AnyResponse, error) { return nil, next(ctx, conn) })
 		return err
 	}
 }
@@ -396,11 +534,21 @@ func newSender(serviceName string, client auditv1connect.AuditServiceClient) *se
 }
 
 // record logs the action and sends it synchronously. It never returns an
-// error: a failure is logged and counted (soft-fail).
+// error: a failure is logged and counted (soft-fail). It is the path the
+// HTTP middleware uses; the Connect interceptor goes through send so a
+// refusal reaches the FailureHandler.
 func (s *sender) record(ctx, enriched context.Context, actor Actor, procedure string, start time.Time, callErr error) {
-	entry := entryFromContext(enriched)
-	req := s.buildRequest(ctx, actor, entry, procedure, callErr)
+	req := s.buildRequest(ctx, actor, entryFromContext(enriched), procedure, callErr)
+	s.log(ctx, actor, req, procedure, start, callErr)
+	if err := s.deliver(ctx, req); err != nil {
+		util.Log(ctx).WithError(err).WithField("audit", true).
+			Warn("audit entry not delivered; structured log is the only record")
+	}
+}
 
+// log writes the structured record of the action. It is the record of last
+// resort: it happens whether or not the audit service accepts the entry.
+func (s *sender) log(ctx context.Context, actor Actor, req *auditv1.CreateAuditEntryRequest, procedure string, start time.Time, callErr error) {
 	fields := map[string]any{
 		"audit": true, "service": s.serviceName, "procedure": procedure,
 		"action": req.GetAction(), "resource_type": req.GetResourceType(),
@@ -436,20 +584,23 @@ func (s *sender) record(ctx, enriched context.Context, actor Actor, procedure st
 	} else {
 		logger.Info(desc)
 	}
+}
 
+// deliver sends one entry and reports whether the audit service accepted
+// it. A nil client is "accepted": the structured log above is the record.
+func (s *sender) deliver(ctx context.Context, req *auditv1.CreateAuditEntryRequest) error {
 	if s.client == nil {
-		return
+		return nil
 	}
 	sendCtx, span := s.tracer.Start(ctx, "audit.send")
 	defer span.End()
 	if _, err := s.client.CreateAuditEntry(sendCtx, connect.NewRequest(req)); err != nil {
 		code := connect.CodeOf(err).String()
 		s.failures.Add(ctx, 1, metric.WithAttributes(attribute.String("service", s.serviceName), attribute.String("code", code)))
-		util.Log(ctx).WithError(err).WithField("audit", true).WithField("code", code).
-			Warn("audit entry not delivered; structured log is the only record")
-		return
+		return err
 	}
 	s.sent.Add(ctx, 1, metric.WithAttributes(attribute.String("service", s.serviceName)))
+	return nil
 }
 
 // buildRequest assembles the wire request from the actor, enrichment and
@@ -505,6 +656,7 @@ func (s *sender) buildRequest(ctx context.Context, actor Actor, entry *Entry, pr
 		for k, v := range entry.Details {
 			details[k] = v
 		}
+		classDetails(entry, details)
 	}
 	req.SetAction(action)
 	req.SetResourceType(resourceType)

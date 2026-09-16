@@ -326,7 +326,7 @@ func TestHTTPMiddleware_AuditsMutatingRequestsForPeople(t *testing.T) {
 		}
 		resp, err := server.Client().Do(req)
 		require.NoError(t, err)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp.StatusCode
 	}
 	require.Equal(t, http.StatusCreated, do(http.MethodGet, "/ok", "person-1"))
