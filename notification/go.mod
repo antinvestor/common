@@ -8,7 +8,7 @@ require (
 	buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.0-20260831182621-e7d71a2bcc5d.1
 	buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20260831182621-e7d71a2bcc5d.2
 	github.com/antinvestor/common/v3 v3.0.1
-	github.com/pitabwire/frame/v3 v3.0.1
+	github.com/pitabwire/frame/v3 v3.0.2
 	github.com/pitabwire/util v0.9.1
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/protobuf v1.36.12
