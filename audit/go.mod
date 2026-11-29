@@ -9,7 +9,7 @@ require (
 	buf.build/gen/go/antinvestor/audit/protocolbuffers/go v1.36.12-20260929093104-d5d34f953660.2
 	connectrpc.com/connect/v2 v2.0.2
 	github.com/antinvestor/common/v3 v3.0.1
-	github.com/pitabwire/frame/v3 v3.0.2
+	github.com/pitabwire/frame/v3 v3.0.4
 	github.com/pitabwire/util v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel v1.47.0
