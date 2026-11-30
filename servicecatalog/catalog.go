@@ -48,7 +48,6 @@ const (
 	ServicePaymentMTN                 ServiceID = "payment-mtn"
 	ServicePaymentPawaPay             ServiceID = "payment-pawapay"
 	ServicePaymentPolar               ServiceID = "payment-polar"
-	ServicePaymentStripe              ServiceID = "payment-stripe"
 	ServiceProcurement                ServiceID = "procurement"
 	ServiceProfile                    ServiceID = "profile"
 	ServiceQueuestore                 ServiceID = "queuestore"
@@ -107,7 +106,6 @@ var definitions = map[ServiceID]Definition{
 	ServicePaymentMTN:                 {ID: ServicePaymentMTN, AudiencePath: "/payment-mtn"},
 	ServicePaymentPawaPay:             {ID: ServicePaymentPawaPay, AudiencePath: "/payment-pawapay"},
 	ServicePaymentPolar:               {ID: ServicePaymentPolar, AudiencePath: "/payment-polar"},
-	ServicePaymentStripe:              {ID: ServicePaymentStripe, AudiencePath: "/payment-stripe"},
 	ServiceProcurement:                {ID: ServiceProcurement, AudiencePath: "/procurement"},
 	ServiceProfile:                    {ID: ServiceProfile, AudiencePath: "/profile"},
 	ServiceQueuestore:                 {ID: ServiceQueuestore, AudiencePath: "/queuestore"},
