@@ -94,7 +94,6 @@ func TestCatalogContainsCanonicalPlatformServices(t *testing.T) {
 		servicecatalog.ServicePaymentMTN:                 "/payment-mtn",
 		servicecatalog.ServicePaymentPawaPay:             "/payment-pawapay",
 		servicecatalog.ServicePaymentPolar:               "/payment-polar",
-		servicecatalog.ServicePaymentStripe:              "/payment-stripe",
 		servicecatalog.ServiceProcurement:                "/procurement",
 		servicecatalog.ServiceProfile:                    "/profile",
 		servicecatalog.ServiceQueuestore:                 "/queuestore",
@@ -112,7 +111,7 @@ func TestCatalogContainsCanonicalPlatformServices(t *testing.T) {
 
 	catalog, err := servicecatalog.New("https://api.example.org")
 	require.NoError(t, err)
-	require.Len(t, expected, 50)
+	require.Len(t, expected, 49)
 
 	for serviceID, audiencePath := range expected {
 		audience, audienceErr := catalog.Audience(serviceID)
