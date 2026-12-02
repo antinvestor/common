@@ -130,6 +130,6 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "Dry run complete (would process $count repos under $CODE_ROOT)."
 else
   echo "Installed hooks from antinvestor/common into repos under $CODE_ROOT (processed $count)."
-  echo "Hooks run: format/lint + full tests on commit and again on push."
-  echo "Emergency skip: SKIP_HOOKS=1 git commit|push   or   --no-verify"
+  echo "Policy: lint + tests must pass locally (pre-commit and pre-push hard-fail)."
+  echo "Emergency skip only: ALLOW_SKIP_HOOKS=1 SKIP_HOOKS=1 git commit|push"
 fi

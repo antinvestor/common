@@ -52,6 +52,15 @@ all: proto-lint build build-tools test lint
 clean:
 	rm -rf $(BIN) tools/inject-permissions/inject-permissions tools/generate-opl/generate-opl
 
+# Shared local git quality gates (scripts/git-hooks)
+.PHONY: install-git-hooks
+install-git-hooks: ## Install pre-commit/pre-push hooks into this common repo
+	@./scripts/git-hooks/install-all.sh "$(CURDIR)"
+
+.PHONY: install-git-hooks-all
+install-git-hooks-all: ## Install pre-commit/pre-push hooks into every git repo under CODE_ROOT (~/code)
+	@./scripts/git-hooks/install-all.sh
+
 .PHONY: help
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-20s %s\n",$$1,$$2}'
