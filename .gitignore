@@ -3,3 +3,6 @@
 tools/inject-permissions/inject-permissions
 tools/generate-opl/generate-opl
 .claude/
+
+# Local tool cache (Makefile BIN)
+.tmp/

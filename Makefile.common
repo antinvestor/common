@@ -294,3 +294,21 @@ update-makefile: ## Download latest Makefile.common from antinvestor/common
 	@mkdir -p .tmp
 	@curl -sSfL https://raw.githubusercontent.com/antinvestor/common/main/Makefile.common -o .tmp/Makefile.common
 	@echo "Updated .tmp/Makefile.common"
+
+# ------------------------------------------------------------------------------
+# Local git quality gates (from antinvestor/common scripts/git-hooks)
+# ------------------------------------------------------------------------------
+
+# Path to a local checkout of antinvestor/common. Override if needed:
+#   make install-git-hooks COMMON_ROOT=$HOME/code/antinvestor/common
+COMMON_ROOT ?= $(HOME)/code/antinvestor/common
+
+.PHONY: install-git-hooks
+install-git-hooks: ## Install pre-commit/pre-push hooks from antinvestor/common into this repo
+	@if [ ! -x "$(COMMON_ROOT)/scripts/git-hooks/install-all.sh" ]; then \
+		echo "Missing installer at $(COMMON_ROOT)/scripts/git-hooks/install-all.sh"; \
+		echo "Clone antinvestor/common or set COMMON_ROOT to its checkout."; \
+		exit 1; \
+	fi
+	@$(COMMON_ROOT)/scripts/git-hooks/install-all.sh "$(CURDIR)"
+	@echo "Enabled core.hooksPath=.githooks (format/lint + full tests on commit and push)"
