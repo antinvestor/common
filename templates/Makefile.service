@@ -17,6 +17,8 @@ SERVICE_NAME     := CHANGEME
 PROTO_DIR        := proto
 DEFAULT_APP      := apps/default
 APP_DIRS         := apps/default
+PERMISSIONS_GO_OUT     := internal/permissions/permissions_gen.go
+PERMISSIONS_GO_PACKAGE := permissions
 
 # ------------------------------------------------------------------------------
 # Paths & tools
@@ -54,6 +56,10 @@ $(BIN)/generate-opl:
 	@mkdir -p $(BIN)
 	$(GO) install github.com/antinvestor/common/tools/generate-opl@$(TOOLS_VER)
 
+$(BIN)/generate-permissions:
+	@mkdir -p $(BIN)
+	$(GO) install github.com/antinvestor/common/tools/generate-permissions@$(TOOLS_VER)
+
 # ------------------------------------------------------------------------------
 # Proto targets
 # ------------------------------------------------------------------------------
@@ -68,7 +74,7 @@ proto-deps: $(BIN)/buf ## Update buf dependencies
 	cd $(PROTO_DIR) && buf dep update
 
 .PHONY: proto-generate
-proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl ## Generate all artifacts from proto
+proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl $(BIN)/generate-permissions ## Generate all artifacts from proto
 	@echo "==> buf generate $(SERVICE_NAME)"
 	cd $(PROTO_DIR) && buf dep update && buf generate
 	@# Inject permissions into OpenAPI specs
@@ -83,6 +89,9 @@ proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl ## Gene
 	@# Generate OPL TypeScript
 	@echo "==> generate opl $(SERVICE_NAME)"
 	@buf build $(PROTO_DIR) -o /dev/stdout | $(BIN)/generate-opl $(DEFAULT_APP)
+	@# Generate Go permission constants from proto annotations
+	@echo "==> generate permissions $(PERMISSIONS_GO_OUT)"
+	@buf build $(PROTO_DIR) -o /dev/stdout | $(BIN)/generate-permissions "$(PERMISSIONS_GO_OUT)" "$(PERMISSIONS_GO_PACKAGE)"
 	@# License headers
 	license-header \
 		--license-type apache \

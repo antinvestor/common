@@ -30,6 +30,7 @@ build:
 build-tools:
 	cd tools/inject-permissions && $(GO) build .
 	cd tools/generate-opl && $(GO) build .
+	cd tools/generate-permissions && $(GO) build .
 
 .PHONY: test
 test:
@@ -44,13 +45,14 @@ tidy:
 	$(GO) mod tidy
 	cd tools/inject-permissions && $(GO) mod tidy
 	cd tools/generate-opl && $(GO) mod tidy
+	cd tools/generate-permissions && $(GO) mod tidy
 
 .PHONY: all
 all: proto-lint build build-tools test lint
 
 .PHONY: clean
 clean:
-	rm -rf $(BIN) tools/inject-permissions/inject-permissions tools/generate-opl/generate-opl
+	rm -rf $(BIN) tools/inject-permissions/inject-permissions tools/generate-opl/generate-opl tools/generate-permissions/generate-permissions
 
 .PHONY: help
 help:

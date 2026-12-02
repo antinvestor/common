@@ -15,6 +15,8 @@
 #   APP_DIRS      — all app directories (default: apps/default)
 #   TOOLS_VER     — common tools version (default: v1.1.0)
 #   BIN           — tool binary directory (default: .tmp/bin)
+#   PERMISSIONS_GO_OUT — generated Go permission constants file (default: internal/permissions/permissions_gen.go)
+#   PERMISSIONS_GO_PACKAGE — generated Go permission package name (default: permissions)
 #   HAS_UI        — set to true to enable Flutter UI targets (default: false)
 #   UI_DIR        — Flutter UI directory (default: ui)
 #   FLUTTER_HOME  — Flutter SDK location (default: $HOME/flutter)
@@ -38,6 +40,8 @@ GO               ?= go
 TOOLS_VER        ?= v1.1.0
 COPYRIGHT_YEARS  ?= 2023-2026
 COPYRIGHT_HOLDER ?= Ant Investor Ltd
+PERMISSIONS_GO_OUT     ?= internal/permissions/permissions_gen.go
+PERMISSIONS_GO_PACKAGE ?= permissions
 HAS_UI           ?= false
 UI_DIR           ?= ui
 
@@ -68,6 +72,10 @@ $(BIN)/generate-opl:
 	@mkdir -p $(BIN)
 	$(GO) install github.com/antinvestor/common/tools/generate-opl@$(TOOLS_VER)
 
+$(BIN)/generate-permissions:
+	@mkdir -p $(BIN)
+	$(GO) install github.com/antinvestor/common/tools/generate-permissions@$(TOOLS_VER)
+
 # ------------------------------------------------------------------------------
 # Proto targets
 # ------------------------------------------------------------------------------
@@ -85,7 +93,7 @@ proto-deps: $(BIN)/buf ## Update buf dependencies
 	fi
 
 .PHONY: proto-generate
-proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl $(BIN)/license-header ## Generate all artifacts from proto
+proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl $(BIN)/generate-permissions $(BIN)/license-header ## Generate all artifacts from proto
 	@if [ ! -d "$(PROTO_DIR)" ]; then echo "no proto/ directory, skipping generation"; exit 0; fi
 	@echo "==> buf generate $(SERVICE_NAME)"
 	@cd $(PROTO_DIR) && buf dep update && buf generate
@@ -99,6 +107,9 @@ proto-generate: $(BIN)/buf $(BIN)/inject-permissions $(BIN)/generate-opl $(BIN)/
 	@# Generate OPL TypeScript
 	@echo "==> generate-opl $(SERVICE_NAME)"
 	@buf build $(PROTO_DIR) -o /dev/stdout | $(BIN)/generate-opl $(DEFAULT_APP)
+	@# Generate Go permission constants from proto annotations
+	@echo "==> generate-permissions $(PERMISSIONS_GO_OUT)"
+	@buf build $(PROTO_DIR) -o /dev/stdout | $(BIN)/generate-permissions "$(PERMISSIONS_GO_OUT)" "$(PERMISSIONS_GO_PACKAGE)"
 	@# License headers
 	@$(BIN)/license-header \
 		--license-type apache \
