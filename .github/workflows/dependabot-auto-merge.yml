@@ -2,14 +2,22 @@ name: Dependabot Auto-Merge
 on:
   workflow_call: {}
 
+# Callers must grant the same permissions on their calling job.
 permissions:
+  actions: read
+  checks: read
   contents: write
   pull-requests: write
+  statuses: read
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
+    timeout-minutes: 90
+    concurrency:
+      group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - uses: dependabot/fetch-metadata@v2
         with:
@@ -18,9 +26,14 @@ jobs:
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Most repos have no required status checks, so `gh pr merge --auto`
+      # merges immediately; only merge once every check on the head passed.
+      - uses: antinvestor/common/.github/actions/wait-for-green-checks@main
+        with:
+          sha: ${{ github.event.pull_request.head.sha }}
       # Idempotent: the auto-merge label workflow may have queued it first.
       - run: |
-          if out=$(gh pr merge --auto --squash "$PR_URL" 2>&1); then
+          if out=$(gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL" 2>&1); then
             echo "$out"; exit 0
           fi
           echo "$out"
@@ -33,4 +46,5 @@ jobs:
           exit 1
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

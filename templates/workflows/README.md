@@ -7,8 +7,8 @@ No customization needed — they all reference reusable workflows from `antinves
 |------|----------|-------------|
 | `ci.yaml` | Push to main, PRs | Build, test, lint |
 | `release.yaml` | Tag `v*.*.*` | Docker images + BSR proto push |
-| `dependabot.yaml` | Dependabot PRs | Auto-approve and merge |
-| `auto-merge.yaml` | Labeled PRs, check completions | Merge PRs labeled `auto-merge` |
+| `dependabot.yaml` | Dependabot PRs | Auto-approve, merge once all checks pass |
+| `auto-merge.yaml` | Labeled PRs | Merge PRs labeled `auto-merge` once all checks pass |
 | `changelog.yaml` | PR opened | Generate changelog entry |
 | `draft-release.yaml` | Push to main | Update draft release notes |
 | `publish-release.yaml` | Scheduled (every 5 days) | Publish draft releases |

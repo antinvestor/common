@@ -1,0 +1,97 @@
+name: Wait for green checks
+description: >-
+  Waits until every workflow run, check run and commit status on a commit has
+  finished, and fails unless all of them passed. Runs of the antinvestor/common
+  auto-merge workflows are ignored so auto-merge jobs never wait on each other.
+  Needs a token with actions, checks and statuses read access.
+inputs:
+  sha:
+    description: Commit to wait on (the pull request head).
+    required: true
+  timeout-minutes:
+    description: Give up (and fail) after this many minutes.
+    default: "60"
+  poll-seconds:
+    description: Seconds between polls.
+    default: "30"
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@v8
+      env:
+        SHA: ${{ inputs.sha }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        POLL_SECONDS: ${{ inputs.poll-seconds }}
+      with:
+        script: |
+          const { owner, repo } = context.repo;
+          const sha = process.env.SHA;
+          const pollMs = Number(process.env.POLL_SECONDS) * 1000;
+          const deadline = Date.now() + Number(process.env.TIMEOUT_MINUTES) * 60 * 1000;
+          const selfRun = String(context.runId);
+          const autoMerge = /^antinvestor\/common\/\.github\/workflows\/(dependabot-auto-merge|auto-merge-labeled)\.yml@/;
+          const passed = new Set(['success', 'skipped', 'neutral']);
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+          async function evaluate() {
+            const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
+              { owner, repo, head_sha: sha, per_page: 100 });
+            const ignored = new Set([selfRun]);
+            const latest = new Map();
+            for (const run of runs) {
+              if (String(run.id) === selfRun ||
+                  (run.referenced_workflows || []).some((w) => autoMerge.test(w.path))) {
+                ignored.add(String(run.id));
+                continue;
+              }
+              // Only the newest run of each workflow/event counts, so a run
+              // superseded by a re-trigger on the same commit does not block.
+              const key = `${run.workflow_id}:${run.event}`;
+              const prev = latest.get(key);
+              if (!prev || new Date(run.created_at) > new Date(prev.created_at)) latest.set(key, run);
+            }
+
+            const checks = await github.paginate(github.rest.checks.listForRef,
+              { owner, repo, ref: sha, filter: 'latest', per_page: 100 });
+            const runOf = (c) => ((c.details_url || '').match(/\/actions\/runs\/(\d+)\//) || [])[1];
+
+            const { data: combined } = await github.rest.repos.getCombinedStatusForRef(
+              { owner, repo, ref: sha, per_page: 100 });
+
+            const items = [
+              ...[...latest.values()].map((r) => ({ kind: 'workflow', name: r.name, status: r.status, conclusion: r.conclusion })),
+              ...checks.filter((c) => !ignored.has(runOf(c)))
+                .map((c) => ({ kind: 'check', name: c.name, status: c.status, conclusion: c.conclusion })),
+              ...combined.statuses.map((s) => ({
+                kind: 'status', name: s.context,
+                status: s.state === 'pending' ? 'pending' : 'completed',
+                conclusion: s.state === 'success' ? 'success' : s.state,
+              })),
+            ];
+            const pending = items.filter((i) => i.status !== 'completed');
+            const failed = items.filter((i) => i.status === 'completed' && !passed.has(i.conclusion));
+            return { items, pending, failed };
+          }
+
+          const fmt = (list) => list.map((i) => `${i.kind} "${i.name}" (${i.conclusion || i.status})`).join(', ');
+          let greenPolls = 0;
+          while (Date.now() < deadline) {
+            await sleep(pollMs);
+            const { items, pending, failed } = await evaluate();
+            if (failed.length > 0) {
+              core.setFailed(`Not merging ${sha}: ${fmt(failed)}`);
+              return;
+            }
+            if (items.length > 0 && pending.length === 0) {
+              // Require two consecutive green polls so checks that register
+              // late (e.g. dependent jobs, slow apps) are not missed.
+              if (++greenPolls >= 2) {
+                core.info(`All ${items.length} checks on ${sha} passed`);
+                return;
+              }
+              continue;
+            }
+            greenPolls = 0;
+            core.info(items.length === 0 ? 'No checks registered yet' : `Waiting on ${fmt(pending)}`);
+          }
+          core.setFailed(`Timed out waiting for checks on ${sha}`);
