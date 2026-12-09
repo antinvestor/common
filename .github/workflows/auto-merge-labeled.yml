@@ -26,6 +26,8 @@ jobs:
       - uses: actions/github-script@v8
         with:
           retries: 3
+          # 405/409 (not mergeable, head moved) are expected; do not retry them.
+          retry-exempt-status-codes: 400,401,403,404,405,409,422
           script: |
             const { owner, repo } = context.repo;
             const selfRun = String(context.runId);
@@ -40,15 +42,20 @@ jobs:
                 { owner, repo, head_sha: sha, per_page: 100 });
               const ignored = new Set([selfRun]);
               const latest = new Map();
+              const keyOf = (run) => `${run.workflow_id}:${run.event}`;
               for (const run of runs) {
-                if (String(run.id) === selfRun ||
-                    (run.referenced_workflows || []).some((w) => autoMerge.test(w.path))) {
+                const refs = run.referenced_workflows || [];
+                if (String(run.id) === selfRun || (refs.length > 0 && refs.every((w) => autoMerge.test(w.path)))) {
                   ignored.add(String(run.id));
                   continue;
                 }
-                const key = `${run.workflow_id}:${run.event}`;
-                const prev = latest.get(key);
-                if (!prev || new Date(run.created_at) > new Date(prev.created_at)) latest.set(key, run);
+                const prev = latest.get(keyOf(run));
+                if (!prev || new Date(run.created_at) > new Date(prev.created_at)) latest.set(keyOf(run), run);
+              }
+              // Only the newest run of each workflow/event counts; drop the
+              // check runs of runs it superseded on the same commit.
+              for (const run of runs) {
+                if (!ignored.has(String(run.id)) && latest.get(keyOf(run)) !== run) ignored.add(String(run.id));
               }
               const checks = await github.paginate(github.rest.checks.listForRef,
                 { owner, repo, ref: sha, filter: 'latest', per_page: 100 });
@@ -79,8 +86,17 @@ jobs:
             const prs = await github.paginate(github.rest.pulls.list,
               { owner, repo, state: 'open', per_page: 100 });
             for (const pr of prs) {
-              const wanted = pr.labels.some((l) => l.name === 'auto-merge') || pr.user.login === 'dependabot[bot]';
-              if (!wanted || pr.draft) continue;
+              if (pr.draft) continue;
+              if (!pr.labels.some((l) => l.name === 'auto-merge')) {
+                if (pr.user.login !== 'dependabot[bot]') continue;
+                // A Dependabot PR someone else pushed to needs the label.
+                const commits = await github.paginate(github.rest.pulls.listCommits,
+                  { owner, repo, pull_number: pr.number, per_page: 100 });
+                if (commits.some((c) => c.author?.login !== 'dependabot[bot]')) {
+                  core.info(`#${pr.number}: has non-Dependabot commits; label it auto-merge to merge`);
+                  continue;
+                }
+              }
               const sha = pr.head.sha;
               const blocked = await verdict(sha);
               if (blocked) { core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${blocked}`); continue; }
@@ -88,6 +104,9 @@ jobs:
                 // `sha` makes the merge fail if the head moved after we checked.
                 await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash' });
                 core.info(`#${pr.number} @ ${sha.slice(0, 7)}: merged`);
+                // One merge per sweep: the other PRs were tested against the
+                // old base, so give them a chance to rebase and re-run first.
+                return;
               } catch (e) {
                 core.warning(`#${pr.number} @ ${sha.slice(0, 7)}: not merged: ${e.message}`);
               }
