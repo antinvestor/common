@@ -2,7 +2,8 @@ name: Auto-Merge Labeled PRs
 on:
   workflow_call: {}
 
-# Callers must grant the same permissions on their calling job.
+# Callers must grant the same permissions on their calling job, and should
+# run this on a schedule: it merges whatever is ready and never waits.
 permissions:
   actions: read
   checks: read
@@ -13,36 +14,81 @@ permissions:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: |
-      github.event_name == 'pull_request' &&
-      contains(github.event.pull_request.labels.*.name, 'auto-merge')
-    timeout-minutes: 90
+    timeout-minutes: 10
     concurrency:
-      group: auto-merge-labeled-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      group: auto-merge-sweep
+      cancel-in-progress: false
     steps:
-      # Most repos have no required status checks, so `gh pr merge --auto`
-      # merges immediately; only merge once every check on the head passed.
-      - uses: antinvestor/common/.github/actions/wait-for-green-checks@main
+      # Merges open, non-draft PRs labeled `auto-merge` or opened by
+      # Dependabot, but only when every workflow run, check run and commit
+      # status on the head commit has finished and passed. Many repos have no
+      # required status checks, so GitHub's own auto-merge would not wait.
+      - uses: actions/github-script@v8
         with:
-          sha: ${{ github.event.pull_request.head.sha }}
-      # Idempotent: dependabot PRs are also handled by dependabot-auto-merge,
-      # so the merge may already be queued or done by the time this runs.
-      - name: Enable auto-merge
-        run: |
-          if out=$(gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD_SHA" 2>&1); then
-            echo "$out"; exit 0
-          fi
-          echo "$out"
-          state=$(gh pr view "$PR" --json state,autoMergeRequest \
-            --jq 'if .state == "MERGED" then "merged" elif .autoMergeRequest != null then "queued" else "" end')
-          if [[ -n "$state" ]] || grep -qiE 'already in progress|already (been )?merged|auto-merge is already enabled' <<<"$out"; then
-            echo "PR #$PR merge already ${state:-in progress} — nothing to do"
-            exit 0
-          fi
-          exit 1
-        env:
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          retries: 3
+          script: |
+            const { owner, repo } = context.repo;
+            const selfRun = String(context.runId);
+            const autoMerge = /^antinvestor\/common\/\.github\/workflows\/(dependabot-auto-merge|auto-merge-labeled)\.yml@/;
+            const passed = new Set(['success', 'skipped', 'neutral']);
+            // Checks that finished moments ago may be followed by late
+            // reporters (chained workflows, external statuses); let them settle.
+            const settleMs = 2 * 60 * 1000;
+
+            async function verdict(sha) {
+              const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
+                { owner, repo, head_sha: sha, per_page: 100 });
+              const ignored = new Set([selfRun]);
+              const latest = new Map();
+              for (const run of runs) {
+                if (String(run.id) === selfRun ||
+                    (run.referenced_workflows || []).some((w) => autoMerge.test(w.path))) {
+                  ignored.add(String(run.id));
+                  continue;
+                }
+                const key = `${run.workflow_id}:${run.event}`;
+                const prev = latest.get(key);
+                if (!prev || new Date(run.created_at) > new Date(prev.created_at)) latest.set(key, run);
+              }
+              const checks = await github.paginate(github.rest.checks.listForRef,
+                { owner, repo, ref: sha, filter: 'latest', per_page: 100 });
+              const runOf = (c) => ((c.details_url || '').match(/\/actions\/runs\/(\d+)\//) || [])[1];
+              const { data: combined } = await github.rest.repos.getCombinedStatusForRef(
+                { owner, repo, ref: sha, per_page: 100 });
+
+              const items = [
+                ...[...latest.values()].map((r) => ({
+                  name: `workflow ${r.name}`, status: r.status, conclusion: r.conclusion, at: r.updated_at })),
+                ...checks.filter((c) => !ignored.has(runOf(c))).map((c) => ({
+                  name: `check ${c.name}`, status: c.status, conclusion: c.conclusion, at: c.completed_at })),
+                ...combined.statuses.map((s) => ({
+                  name: `status ${s.context}`,
+                  status: s.state === 'pending' ? 'pending' : 'completed',
+                  conclusion: s.state, at: s.updated_at })),
+              ];
+              const failed = items.filter((i) => i.status === 'completed' && !passed.has(i.conclusion));
+              if (failed.length) return `failing: ${failed.map((i) => `${i.name} (${i.conclusion})`).join(', ')}`;
+              const pending = items.filter((i) => i.status !== 'completed');
+              if (pending.length) return `pending: ${pending.map((i) => i.name).join(', ')}`;
+              if (!items.length) return 'no checks yet';
+              const last = Math.max(...items.map((i) => new Date(i.at || 0).getTime()));
+              if (Date.now() - last < settleMs) return 'settling';
+              return null;
+            }
+
+            const prs = await github.paginate(github.rest.pulls.list,
+              { owner, repo, state: 'open', per_page: 100 });
+            for (const pr of prs) {
+              const wanted = pr.labels.some((l) => l.name === 'auto-merge') || pr.user.login === 'dependabot[bot]';
+              if (!wanted || pr.draft) continue;
+              const sha = pr.head.sha;
+              const blocked = await verdict(sha);
+              if (blocked) { core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${blocked}`); continue; }
+              try {
+                // `sha` makes the merge fail if the head moved after we checked.
+                await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash' });
+                core.info(`#${pr.number} @ ${sha.slice(0, 7)}: merged`);
+              } catch (e) {
+                core.warning(`#${pr.number} @ ${sha.slice(0, 7)}: not merged: ${e.message}`);
+              }
+            }
