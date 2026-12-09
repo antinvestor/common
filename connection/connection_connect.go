@@ -220,7 +220,7 @@ func NewHTTPClient(ctx context.Context, opts ...options.HTTPOption) (*http.Clien
 		return nil, err
 	}
 
-	if _, ok := base.(*otelhttp.Transport); !ok {
+	if !isOTelHTTPTransport(base) {
 		base = otelhttp.NewTransport(base)
 	}
 
