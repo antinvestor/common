@@ -29,6 +29,20 @@ jobs:
       - run: go test -race -cover ./...
       - run: go vet ./...
 
+  freshlogin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: freshlogin
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: freshlogin/go.mod
+      - run: go build ./...
+      - run: go test -race -cover ./...
+      - run: go vet ./...
+
   tools:
     runs-on: ubuntu-latest
     steps:
