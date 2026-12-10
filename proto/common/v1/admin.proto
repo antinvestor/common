@@ -111,6 +111,11 @@ message Wizard {
   // Returns a ProbeResult.
   Rpc check = 4;
   repeated Step steps = 5;
+  // Section groups the wizard in the admin panel. Well-known values are
+  // "general", "members", "authentication", "payments", "notifications" and
+  // "other". Unknown values are shown under "Other settings". Optional; an
+  // empty value is treated as "other".
+  string section = 6;
 }
 
 // AdminManifest is what a service publishes so the admin widget can render its

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0] - 2026-12-10
+
+### Added
+
+- `Wizard.section` (field 6): groups a wizard in the admin panel. Unknown
+  values are shown under "Other settings".
+
 ## [2.1.0] - 2026-12-10
 
 ### Added

@@ -529,8 +529,13 @@ type Wizard struct {
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Scope Scope  `protobuf:"varint,3,opt,name=scope,proto3,enum=common.v1.Scope" json:"scope,omitempty"`
 	// Returns a ProbeResult.
-	Check         *Rpc    `protobuf:"bytes,4,opt,name=check,proto3" json:"check,omitempty"`
-	Steps         []*Step `protobuf:"bytes,5,rep,name=steps,proto3" json:"steps,omitempty"`
+	Check *Rpc    `protobuf:"bytes,4,opt,name=check,proto3" json:"check,omitempty"`
+	Steps []*Step `protobuf:"bytes,5,rep,name=steps,proto3" json:"steps,omitempty"`
+	// Section groups the wizard in the admin panel. Well-known values are
+	// "general", "members", "authentication", "payments", "notifications" and
+	// "other". Unknown values are shown under "Other settings". Optional; an
+	// empty value is treated as "other".
+	Section       string `protobuf:"bytes,6,opt,name=section,proto3" json:"section,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -598,6 +603,13 @@ func (x *Wizard) GetSteps() []*Step {
 		return x.Steps
 	}
 	return nil
+}
+
+func (x *Wizard) GetSection() string {
+	if x != nil {
+		return x.Section
+	}
+	return ""
 }
 
 // AdminManifest is what a service publishes so the admin widget can render its
@@ -724,13 +736,14 @@ const file_common_v1_admin_proto_rawDesc = "" +
 	"\x04load\x18\x03 \x01(\v2\x0e.common.v1.RpcR\x04load\x12\"\n" +
 	"\x04save\x18\x04 \x01(\v2\x0e.common.v1.RpcR\x04save\x12(\n" +
 	"\aactions\x18\x05 \x03(\v2\x0e.common.v1.RpcR\aactions\x12(\n" +
-	"\x06fields\x18\x06 \x03(\v2\x10.common.v1.FieldR\x06fields\"\xa3\x01\n" +
+	"\x06fields\x18\x06 \x03(\v2\x10.common.v1.FieldR\x06fields\"\xbd\x01\n" +
 	"\x06Wizard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12&\n" +
 	"\x05scope\x18\x03 \x01(\x0e2\x10.common.v1.ScopeR\x05scope\x12$\n" +
 	"\x05check\x18\x04 \x01(\v2\x0e.common.v1.RpcR\x05check\x12%\n" +
-	"\x05steps\x18\x05 \x03(\v2\x0f.common.v1.StepR\x05steps\"\xa2\x01\n" +
+	"\x05steps\x18\x05 \x03(\v2\x0f.common.v1.StepR\x05steps\x12\x18\n" +
+	"\asection\x18\x06 \x01(\tR\asection\"\xa2\x01\n" +
 	"\rAdminManifest\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12#\n" +

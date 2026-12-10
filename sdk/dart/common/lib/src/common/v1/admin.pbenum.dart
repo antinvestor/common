@@ -15,6 +15,11 @@ import 'dart:core' as $core;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 /// Scope says who a wizard is for.
+///
+/// Scope, FieldType and ProbeResult.State values are deliberately unprefixed:
+/// their protojson names are part of the admin manifest contract with the admin
+/// widget (for example "PARTITION", "SECRET", "COMPLETE"). Do not rename them,
+/// and do not reuse these names for values of new enums in common.v1.
 /// buf:lint:ignore ENUM_VALUE_PREFIX
 class Scope extends $pb.ProtobufEnum {
   static const Scope SCOPE_UNSPECIFIED =
