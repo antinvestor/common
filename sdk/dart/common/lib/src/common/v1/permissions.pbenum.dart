@@ -34,6 +34,11 @@ class StandardRole extends $pb.ProtobufEnum {
   static const StandardRole ROLE_SERVICE =
       StandardRole._(6, _omitEnumNames ? '' : 'ROLE_SERVICE');
 
+  /// ROLE_MODERATOR reviews and moderates content in a service (for example
+  /// Stawi CV moderation) without any wider administrative rights.
+  static const StandardRole ROLE_MODERATOR =
+      StandardRole._(7, _omitEnumNames ? '' : 'ROLE_MODERATOR');
+
   static const $core.List<StandardRole> values = <StandardRole>[
     ROLE_UNSPECIFIED,
     ROLE_OWNER,
@@ -42,10 +47,11 @@ class StandardRole extends $pb.ProtobufEnum {
     ROLE_VIEWER,
     ROLE_MEMBER,
     ROLE_SERVICE,
+    ROLE_MODERATOR,
   ];
 
   static final $core.List<StandardRole?> _byValue =
-      $pb.ProtobufEnum.$_initByValueList(values, 6);
+      $pb.ProtobufEnum.$_initByValueList(values, 7);
   static StandardRole? valueOf($core.int value) =>
       value < 0 || value >= _byValue.length ? null : _byValue[value];
 

@@ -26,6 +26,7 @@ const StandardRole$json = {
     {'1': 'ROLE_VIEWER', '2': 4},
     {'1': 'ROLE_MEMBER', '2': 5},
     {'1': 'ROLE_SERVICE', '2': 6},
+    {'1': 'ROLE_MODERATOR', '2': 7},
   ],
 };
 
@@ -33,7 +34,7 @@ const StandardRole$json = {
 final $typed_data.Uint8List standardRoleDescriptor = $convert.base64Decode(
     'CgxTdGFuZGFyZFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg4KClJPTEVfT1dORVIQARIOCg'
     'pST0xFX0FETUlOEAISEQoNUk9MRV9PUEVSQVRPUhADEg8KC1JPTEVfVklFV0VSEAQSDwoLUk9M'
-    'RV9NRU1CRVIQBRIQCgxST0xFX1NFUlZJQ0UQBg==');
+    'RV9NRU1CRVIQBRIQCgxST0xFX1NFUlZJQ0UQBhISCg5ST0xFX01PREVSQVRPUhAH');
 
 @$core.Deprecated('Use roleBindingDescriptor instead')
 const RoleBinding$json = {

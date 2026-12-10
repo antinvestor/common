@@ -1,0 +1,132 @@
+// Copyright 2023-2026 Ant Investor Ltd
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package common.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/antinvestor/common/v3/v1;commonv1";
+option java_multiple_files = true;
+option java_package = "commonv1";
+
+// Scope says who a wizard is for.
+//
+// Scope, FieldType and ProbeResult.State values are deliberately unprefixed:
+// their protojson names are part of the admin manifest contract with the admin
+// widget (for example "PARTITION", "SECRET", "COMPLETE"). Do not rename them,
+// and do not reuse these names for values of new enums in common.v1.
+// buf:lint:ignore ENUM_VALUE_PREFIX
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  // Root operators only.
+  PLATFORM = 1;
+  // Owners and admins of a partition.
+  PARTITION = 2;
+}
+
+// FieldType tells the admin widget which input to render.
+// buf:lint:ignore ENUM_VALUE_PREFIX
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0;
+  TEXT = 1;
+  EMAIL = 2;
+  URL = 3;
+  COLOUR = 4;
+  LOCALE = 5;
+  CURRENCY = 6;
+  ENUM = 7;
+  BOOL = 8;
+  NUMBER = 9;
+  SECRET = 10;
+  ORDERED_LIST = 11;
+  CONTACT = 12;
+  TEMPLATE_BODY = 13;
+}
+
+// ProbeResult is what a wizard's check RPC returns.
+message ProbeResult {
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    COMPLETE = 1;
+    INCOMPLETE = 2;
+    ERROR = 3;
+  }
+  State state = 1;
+  string message = 2;
+}
+
+// Rpc points at a Connect procedure the widget may call.
+message Rpc {
+  // Full procedure, e.g. "/checkout.v1.CheckoutService/UpdatePartitionMethods".
+  string procedure = 1;
+  string label = 2;
+  // Sensitive action: requires a fresh login.
+  bool reauth = 3;
+}
+
+// Field is one input of a step.
+message Field {
+  // JSON path in the request.
+  string path = 1;
+  FieldType type = 2;
+  bool required = 3;
+  string pattern = 4;
+  // Allowed values for ENUM and ORDERED_LIST.
+  repeated string options = 5;
+  string help = 6;
+}
+
+// Step is one screen of a wizard.
+message Step {
+  string id = 1;
+  string title = 2;
+  // Current values; secrets come back as metadata only.
+  Rpc load = 3;
+  Rpc save = 4;
+  // Extra actions such as "Verify", "Send test", "Test charge".
+  repeated Rpc actions = 5;
+  repeated Field fields = 6;
+}
+
+// Wizard is a guided configuration flow owned by a service.
+message Wizard {
+  // Stable identifier.
+  string id = 1;
+  string title = 2;
+  Scope scope = 3;
+  // Returns a ProbeResult.
+  Rpc check = 4;
+  repeated Step steps = 5;
+}
+
+// AdminManifest is what a service publishes so the admin widget can render its
+// configuration wizards.
+message AdminManifest {
+  // Manifest schema version. 0 is invalid; the current version is 1. The
+  // widget refuses manifests whose version is higher than the one it knows.
+  uint32 schema_version = 1;
+  // Equals the service's permission namespace.
+  string service = 2;
+  // Audience path of the service, e.g. "/checkout".
+  string audience_path = 3;
+  repeated Wizard wizards = 4;
+}
+
+extend google.protobuf.ServiceOptions {
+  // Admin wizards the service exposes. Declared next to service_permissions.
+  AdminManifest admin_manifest = 50001;
+}

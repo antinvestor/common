@@ -50,6 +50,9 @@ const (
 	StandardRole_ROLE_VIEWER      StandardRole = 4
 	StandardRole_ROLE_MEMBER      StandardRole = 5
 	StandardRole_ROLE_SERVICE     StandardRole = 6
+	// ROLE_MODERATOR reviews and moderates content in a service (for example
+	// Stawi CV moderation) without any wider administrative rights.
+	StandardRole_ROLE_MODERATOR StandardRole = 7
 )
 
 // Enum value maps for StandardRole.
@@ -62,6 +65,7 @@ var (
 		4: "ROLE_VIEWER",
 		5: "ROLE_MEMBER",
 		6: "ROLE_SERVICE",
+		7: "ROLE_MODERATOR",
 	}
 	StandardRole_value = map[string]int32{
 		"ROLE_UNSPECIFIED": 0,
@@ -71,6 +75,7 @@ var (
 		"ROLE_VIEWER":      4,
 		"ROLE_MEMBER":      5,
 		"ROLE_SERVICE":     6,
+		"ROLE_MODERATOR":   7,
 	}
 )
 
@@ -331,7 +336,7 @@ const file_common_v1_permissions_proto_rawDesc = "" +
 	"\x12ServicePermissions\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12 \n" +
 	"\vpermissions\x18\x02 \x03(\tR\vpermissions\x12;\n" +
-	"\rrole_bindings\x18\x03 \x03(\v2\x16.common.v1.RoleBindingR\froleBindings*\x8b\x01\n" +
+	"\rrole_bindings\x18\x03 \x03(\v2\x16.common.v1.RoleBindingR\froleBindings*\x9f\x01\n" +
 	"\fStandardRole\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -341,7 +346,8 @@ const file_common_v1_permissions_proto_rawDesc = "" +
 	"\rROLE_OPERATOR\x10\x03\x12\x0f\n" +
 	"\vROLE_VIEWER\x10\x04\x12\x0f\n" +
 	"\vROLE_MEMBER\x10\x05\x12\x10\n" +
-	"\fROLE_SERVICE\x10\x06:m\n" +
+	"\fROLE_SERVICE\x10\x06\x12\x12\n" +
+	"\x0eROLE_MODERATOR\x10\a:m\n" +
 	"\x12method_permissions\x12\x1e.google.protobuf.MethodOptions\x18І\x03 \x01(\v2\x1c.common.v1.MethodPermissionsR\x11methodPermissions:q\n" +
 	"\x13service_permissions\x12\x1f.google.protobuf.ServiceOptions\x18І\x03 \x01(\v2\x1d.common.v1.ServicePermissionsR\x12servicePermissionsB:\n" +
 	"\bcommonv1P\x01Z,github.com/antinvestor/common/v3/v1;commonv1b\x06proto3"

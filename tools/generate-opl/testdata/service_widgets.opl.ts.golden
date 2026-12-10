@@ -1,0 +1,38 @@
+import { Namespace, Context } from "@ory/keto-namespace-types"
+
+class profile_user implements Namespace {}
+
+class tenancy_access implements Namespace {
+  related: {
+    member: (profile_user | SubjectSet<tenancy_access, "member">)[]
+    service: (profile_user | SubjectSet<tenancy_access, "service">)[]
+  }
+}
+
+class service_widgets implements Namespace {
+  related: {
+    owner: profile_user[]
+    admin: profile_user[]
+    operator: profile_user[]
+    viewer: profile_user[]
+    moderator: profile_user[]
+    member: profile_user[]
+    service: (profile_user | tenancy_access)[]
+
+    granted_widget_view: (profile_user | service_widgets)[]
+    granted_widget_moderate: (profile_user | service_widgets)[]
+  }
+
+  permits = {
+    widget_view: (ctx: Context): boolean =>
+      this.related.member.includes(ctx.subject) ||
+      this.related.moderator.includes(ctx.subject) ||
+      this.related.owner.includes(ctx.subject) ||
+      this.related.granted_widget_view.includes(ctx.subject),
+
+    widget_moderate: (ctx: Context): boolean =>
+      this.related.moderator.includes(ctx.subject) ||
+      this.related.owner.includes(ctx.subject) ||
+      this.related.granted_widget_moderate.includes(ctx.subject),
+  }
+}
