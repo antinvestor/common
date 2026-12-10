@@ -43,10 +43,11 @@ var roleNames = map[int32]string{
 	4: "viewer",
 	5: "member",
 	6: "service",
+	7: "moderator",
 }
 
 // roleOrder defines the order roles appear in OPL output.
-var roleOrder = []int32{1, 2, 3, 4, 5, 6}
+var roleOrder = []int32{1, 2, 3, 4, 7, 5, 6}
 
 func main() {
 	if len(os.Args) < 2 {

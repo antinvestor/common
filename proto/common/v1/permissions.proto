@@ -34,6 +34,9 @@ enum StandardRole {
   ROLE_VIEWER = 4;
   ROLE_MEMBER = 5;
   ROLE_SERVICE = 6;
+  // ROLE_MODERATOR reviews and moderates content in a service (for example
+  // Stawi CV moderation) without any wider administrative rights.
+  ROLE_MODERATOR = 7;
 }
 
 // RoleBinding maps a standard role to the permissions it grants within a service.
