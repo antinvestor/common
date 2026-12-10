@@ -198,6 +198,7 @@ const Wizard$json = {
       '6': '.common.v1.Step',
       '10': 'steps'
     },
+    {'1': 'section', '3': 6, '4': 1, '5': 9, '10': 'section'},
   ],
 };
 
@@ -205,7 +206,8 @@ const Wizard$json = {
 final $typed_data.Uint8List wizardDescriptor = $convert.base64Decode(
     'CgZXaXphcmQSDgoCaWQYASABKAlSAmlkEhQKBXRpdGxlGAIgASgJUgV0aXRsZRImCgVzY29wZR'
     'gDIAEoDjIQLmNvbW1vbi52MS5TY29wZVIFc2NvcGUSJAoFY2hlY2sYBCABKAsyDi5jb21tb24u'
-    'djEuUnBjUgVjaGVjaxIlCgVzdGVwcxgFIAMoCzIPLmNvbW1vbi52MS5TdGVwUgVzdGVwcw==');
+    'djEuUnBjUgVjaGVjaxIlCgVzdGVwcxgFIAMoCzIPLmNvbW1vbi52MS5TdGVwUgVzdGVwcxIYCg'
+    'dzZWN0aW9uGAYgASgJUgdzZWN0aW9u');
 
 @$core.Deprecated('Use adminManifestDescriptor instead')
 const AdminManifest$json = {

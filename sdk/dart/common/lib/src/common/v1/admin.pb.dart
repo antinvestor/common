@@ -408,6 +408,7 @@ class Wizard extends $pb.GeneratedMessage {
     Scope? scope,
     Rpc? check_4,
     $core.Iterable<Step>? steps,
+    $core.String? section,
   }) {
     final result = Wizard._();
     if (id != null) result.id = id;
@@ -415,6 +416,7 @@ class Wizard extends $pb.GeneratedMessage {
     if (scope != null) result.scope = scope;
     if (check_4 != null) result.check_4 = check_4;
     if (steps != null) result.steps.addAll(steps);
+    if (section != null) result.section = section;
     return result;
   }
 
@@ -438,6 +440,7 @@ class Wizard extends $pb.GeneratedMessage {
         subBuilder: Rpc.$_createMessage)
     ..pPM<Step>(5, _omitFieldNames ? '' : 'steps',
         subBuilder: Step.$_createMessage)
+    ..aOS(6, _omitFieldNames ? '' : 'section')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -502,6 +505,19 @@ class Wizard extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(5)
   $pb.PbList<Step> get steps => $_getList(4);
+
+  /// Section groups the wizard in the admin panel. Well-known values are
+  /// "general", "members", "authentication", "payments", "notifications" and
+  /// "other". Unknown values are shown under "Other settings". Optional; an
+  /// empty value is treated as "other".
+  @$pb.TagNumber(6)
+  $core.String get section => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set section($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasSection() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearSection() => $_clearField(6);
 }
 
 /// AdminManifest is what a service publishes so the admin widget can render its
@@ -564,7 +580,8 @@ class AdminManifest extends $pb.GeneratedMessage {
           AdminManifest.$_createMessage);
   static AdminManifest? _defaultInstance;
 
-  /// The widget refuses higher versions than it understands.
+  /// Manifest schema version. 0 is invalid; the current version is 1. The
+  /// widget refuses manifests whose version is higher than the one it knows.
   @$pb.TagNumber(1)
   $core.int get schemaVersion => $_getIZ(0);
   @$pb.TagNumber(1)
