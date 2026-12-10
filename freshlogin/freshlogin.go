@@ -21,6 +21,10 @@
 // (unix seconds; Hydra mirrors it under the JWT "ext" claim). Require reads it
 // from the verified token only. Service-account tokens carry
 // service_account_id, never log in interactively, and are exempt.
+//
+// Because service-account tokens are exempt, a service that acts on behalf of a
+// user must forward that user's own access token to the service that enforces
+// Require. Calling with the service's own token would bypass the check.
 package freshlogin
 
 import (
