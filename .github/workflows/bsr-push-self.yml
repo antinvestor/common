@@ -1,10 +1,13 @@
 # Pushes this repo's own proto module (buf.build/antinvestor/common) to the
-# BSR when a release is published, or on demand. Service protos import
+# BSR when proto/ changes on main, when a release is published, or on demand. Service protos import
 # common from the BSR, so a new common proto is usable there only after this
 # runs. Needs the repo (or org) secret BUF_TOKEN.
 name: Push common proto to BSR
 
 on:
+  push:
+    branches: [main]
+    paths: ["proto/**"]
   release:
     types: [published]
   workflow_dispatch: {}
