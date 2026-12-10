@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0] - 2026-12-10
+
+### Added
+
+- `StandardRole.ROLE_MODERATOR` (7).
+- `common/v1/admin.proto` messages (`AdminManifest`, `Wizard`, `Step`,
+  `Field`, `Rpc`, `ProbeResult`, `Scope`, `FieldType`).
+
 ## [2.0.0] - 2026-10-13
 
 ### Changed (breaking)

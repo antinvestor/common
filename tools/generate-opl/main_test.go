@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -55,19 +56,22 @@ func TestGenerateOPL_ModeratorPermitsBoundPermission(t *testing.T) {
 	}
 }
 
-func TestGenerateOPL_IsDeterministic(t *testing.T) {
+func TestGenerateOPL_MatchesGolden(t *testing.T) {
 	sp := &commonv1.ServicePermissions{
-		Namespace:   "service_test",
-		Permissions: []string{"a", "b"},
+		Namespace:   "service_widgets",
+		Permissions: []string{"widget_view", "widget_moderate"},
 		RoleBindings: []*commonv1.RoleBinding{
-			{Role: roleModerator, Permissions: []string{"a", "b"}},
-			{Role: commonv1.StandardRole_ROLE_ADMIN, Permissions: []string{"a", "b"}},
+			{Role: commonv1.StandardRole_ROLE_OWNER, Permissions: []string{"widget_view", "widget_moderate"}},
+			{Role: roleModerator, Permissions: []string{"widget_moderate", "widget_view"}},
+			{Role: commonv1.StandardRole_ROLE_MEMBER, Permissions: []string{"widget_view"}},
 		},
 	}
-	first := generateOPL(sp)
-	for i := 0; i < 20; i++ {
-		if got := generateOPL(sp); got != first {
-			t.Fatal("generateOPL output is not deterministic")
-		}
+
+	want, err := os.ReadFile("testdata/service_widgets.opl.ts.golden")
+	if err != nil {
+		t.Fatalf("read golden: %v", err)
+	}
+	if got := generateOPL(sp); got != string(want) {
+		t.Fatalf("OPL differs from golden file.\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }

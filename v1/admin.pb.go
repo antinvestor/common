@@ -37,6 +37,11 @@ const (
 )
 
 // Scope says who a wizard is for.
+//
+// Scope, FieldType and ProbeResult.State values are deliberately unprefixed:
+// their protojson names are part of the admin manifest contract with the admin
+// widget (for example "PARTITION", "SECRET", "COMPLETE"). Do not rename them,
+// and do not reuse these names for values of new enums in common.v1.
 // buf:lint:ignore ENUM_VALUE_PREFIX
 type Scope int32
 
@@ -599,7 +604,8 @@ func (x *Wizard) GetSteps() []*Step {
 // configuration wizards.
 type AdminManifest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The widget refuses higher versions than it understands.
+	// Manifest schema version. 0 is invalid; the current version is 1. The
+	// widget refuses manifests whose version is higher than the one it knows.
 	SchemaVersion uint32 `protobuf:"varint,1,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
 	// Equals the service's permission namespace.
 	Service string `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
