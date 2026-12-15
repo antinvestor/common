@@ -2,6 +2,7 @@ library;
 
 // Theme
 export 'theme/app_theme.dart';
+export 'theme/admin_theme.dart';
 export 'theme/design_tokens.dart';
 
 // Widgets
@@ -28,6 +29,9 @@ export 'widgets/amount_display.dart';
 export 'widgets/metadata_row.dart';
 export 'widgets/page_header.dart';
 export 'widgets/service_analytics_page.dart';
+
+// Admin entry
+export 'admin/admin_entry.dart';
 
 // Auth
 export 'auth/auth_token_provider.dart';
