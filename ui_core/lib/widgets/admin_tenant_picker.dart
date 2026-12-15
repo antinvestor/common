@@ -104,7 +104,10 @@ class _Picker extends StatelessWidget {
         ),
         items: [
           for (final o in options)
-            DropdownMenuItem(value: o.id, child: Text(o.name, overflow: TextOverflow.ellipsis)),
+            DropdownMenuItem(
+              value: o.id,
+              child: Text(o.name, overflow: TextOverflow.ellipsis),
+            ),
         ],
         onChanged: (id) {
           if (id == null) return;

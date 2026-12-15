@@ -325,13 +325,13 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   Widget _buildField(AdminSettingField field) {
     switch (field) {
       case AdminTextSetting(
-          :final key,
-          :final label,
-          :final help,
-          :final hint,
-          :final maxLines,
-          :final required
-        ):
+        :final key,
+        :final label,
+        :final help,
+        :final hint,
+        :final maxLines,
+        :final required,
+      ):
         return FormFieldCard(
           label: label,
           description: help,
@@ -340,10 +340,18 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             key: ValueKey('admin-setting-$key'),
             controller: _text[key],
             maxLines: maxLines,
-            decoration: InputDecoration(hintText: hint, border: const OutlineInputBorder()),
+            decoration: InputDecoration(
+              hintText: hint,
+              border: const OutlineInputBorder(),
+            ),
           ),
         );
-      case AdminJsonSetting(:final key, :final label, :final help, :final required):
+      case AdminJsonSetting(
+        :final key,
+        :final label,
+        :final help,
+        :final required,
+      ):
         return FormFieldCard(
           label: label,
           description: help,
@@ -359,7 +367,13 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             ),
           ),
         );
-      case AdminSecretSetting(:final key, :final label, :final help, :final fingerprint, :final hint):
+      case AdminSecretSetting(
+        :final key,
+        :final label,
+        :final help,
+        :final fingerprint,
+        :final hint,
+      ):
         return FormFieldCard(
           label: label,
           description: help,
@@ -380,7 +394,10 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                         padding: const EdgeInsets.only(right: 12),
                         child: Text(
                           fingerprint,
-                          style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ),
@@ -402,7 +419,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             }),
           ),
         );
-      case AdminChoiceSetting(:final key, :final label, :final help, :final choices):
+      case AdminChoiceSetting(
+        :final key,
+        :final label,
+        :final help,
+        :final choices,
+      ):
         return FormFieldCard(
           label: label,
           description: help,

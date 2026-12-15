@@ -45,7 +45,10 @@ void main() {
         home: Builder(
           builder: (context) => ElevatedButton(
             onPressed: () async {
-              result = await showAdminConfirmDialog(context: context, title: 'Void it?');
+              result = await showAdminConfirmDialog(
+                context: context,
+                title: 'Void it?',
+              );
             },
             child: const Text('open'),
           ),

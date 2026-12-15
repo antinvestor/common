@@ -90,7 +90,9 @@ void main() {
     expect(ran, 1);
   });
 
-  testWidgets('a sensitive action stops when step-up is refused', (tester) async {
+  testWidgets('a sensitive action stops when step-up is refused', (
+    tester,
+  ) async {
     var ran = 0;
     await tester.pumpWidget(
       adminHost(

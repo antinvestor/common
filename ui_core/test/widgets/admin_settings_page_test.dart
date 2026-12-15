@@ -39,12 +39,18 @@ void main() {
 
   setUp(() => saved = null);
 
-  testWidgets('collects edits and leaves a blank secret unchanged', (tester) async {
+  testWidgets('collects edits and leaves a blank secret unchanged', (
+    tester,
+  ) async {
     await tester.pumpWidget(adminHost(page()));
     await tester.pumpAndSettle();
 
     final save = find.widgetWithText(FilledButton, 'Save changes');
-    expect(tester.widget<FilledButton>(save).onPressed, isNull, reason: 'nothing changed yet');
+    expect(
+      tester.widget<FilledButton>(save).onPressed,
+      isNull,
+      reason: 'nothing changed yet',
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('admin-setting-methods')),
@@ -64,11 +70,16 @@ void main() {
     });
   });
 
-  testWidgets('includes a secret only when the admin types one', (tester) async {
+  testWidgets('includes a secret only when the admin types one', (
+    tester,
+  ) async {
     await tester.pumpWidget(adminHost(page()));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const ValueKey('admin-setting-api_key')), 's3cret');
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-setting-api_key')),
+      's3cret',
+    );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('admin-action-save')));
     await tester.pumpAndSettle();
@@ -82,7 +93,10 @@ void main() {
     await tester.pumpWidget(adminHost(page()));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const ValueKey('admin-setting-limits')), '{bad');
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-setting-limits')),
+      '{bad',
+    );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('admin-action-save')));
     await tester.pumpAndSettle();

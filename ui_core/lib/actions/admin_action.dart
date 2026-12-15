@@ -100,8 +100,9 @@ class _AdminActionBarState extends ConsumerState<AdminActionBar> {
       await action.onRun(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text('${action.label} failed: $e')));
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text('${action.label} failed: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = null);
@@ -196,7 +197,10 @@ class _ActionButton extends StatelessWidget {
               label: label,
             );
     }
-    final keyed = KeyedSubtree(key: ValueKey('admin-action-${action.id}'), child: button);
+    final keyed = KeyedSubtree(
+      key: ValueKey('admin-action-${action.id}'),
+      child: button,
+    );
     final tooltip = action.tooltip;
     return tooltip == null ? keyed : Tooltip(message: tooltip, child: keyed);
   }
