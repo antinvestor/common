@@ -1,3 +1,11 @@
+## 0.7.0
+
+- Add reusable admin building blocks: `AdminAction` / `AdminActionBar`
+  (permission, destructive confirmation, fresh-login step-up, busy state),
+  `AdminSettingsPage` with typed text/JSON/secret/toggle/choice fields,
+  validation and write-only secrets, `AdminTenantPicker`,
+  `showAdminConfirmDialog`, and `freshLoginRequestProvider` for host step-up.
+
 ## 0.6.0
 
 - **Breaking:** moves to connect-dart 2 and the protobuf 6 runtime:
