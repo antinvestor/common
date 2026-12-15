@@ -1,3 +1,14 @@
+## 0.8.0
+
+- Add partition-aware admin theming: `AdminBranding` (from the shared
+  `branding_*` partition properties), `AdminTheme.tune` / `AdminTheme.build`
+  with readable foregrounds, and the `adminThemesProvider` /
+  `adminThemeModeProvider`.
+- Add the admin entry contract: `AdminEntryContext` (redirect / popup / embed,
+  origin-allowlisted `return_to`, source label, partition, section, theme
+  hint), `AdminEntryScope`, `AdminReturnButton` and the web/stub return
+  implementation.
+
 ## 0.7.0
 
 - Add reusable admin building blocks: `AdminAction` / `AdminActionBar`
