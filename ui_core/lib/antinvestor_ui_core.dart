@@ -6,6 +6,10 @@ export 'theme/design_tokens.dart';
 
 // Widgets
 export 'widgets/admin_entity_list_page.dart';
+export 'actions/admin_action.dart';
+export 'widgets/admin_confirm_dialog.dart';
+export 'widgets/admin_settings_page.dart';
+export 'widgets/admin_tenant_picker.dart';
 export 'widgets/breadcrumb.dart';
 export 'widgets/edit_dialog.dart';
 export 'widgets/entity_list_page.dart';
@@ -27,6 +31,7 @@ export 'widgets/service_analytics_page.dart';
 
 // Auth
 export 'auth/auth_token_provider.dart';
+export 'auth/fresh_login.dart';
 export 'auth/role_guard.dart';
 export 'auth/role_provider.dart';
 export 'auth/tenancy_context.dart';
