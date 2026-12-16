@@ -1,3 +1,12 @@
+## 0.9.0
+
+- Add the partition configuration wizard contract: `PartitionConfigStep`
+  (`check` / `plan` / `apply` / `verify`), findings with
+  `ok`/`missing`/`drift`/`blocked`/`needsAttention`, plans, results,
+  verifications and a JSON readiness report.
+- Add `PartitionConfigWizard`: drives steps for one existing partition, per
+  step or all ready steps, with the admin action kit.
+
 ## 0.8.0
 
 - Add partition-aware admin theming: `AdminBranding` (from the shared
