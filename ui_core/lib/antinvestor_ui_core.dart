@@ -33,6 +33,10 @@ export 'widgets/service_analytics_page.dart';
 // Admin entry
 export 'admin/admin_entry.dart';
 
+// Partition configuration wizard
+export 'partition/partition_config.dart';
+export 'partition/partition_config_wizard.dart';
+
 // Auth
 export 'auth/auth_token_provider.dart';
 export 'auth/fresh_login.dart';
