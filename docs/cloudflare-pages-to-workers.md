@@ -103,10 +103,9 @@ make cf-pages-list                # the retired project should be gone
 ## Known blockers / decisions
 
 - `opportunities-prod` and `opportunities-dev` still rely on Pages Functions
-  (`functions/_middleware.ts`, server-rendered listing pages, sitemaps,
-  redirects). An assets-only Worker would drop them. Either move the Functions
-  into a Worker `fetch` handler that falls back to `env.ASSETS.fetch(request)`,
-  or keep those projects on Pages.
+  (server-rendered listing pages, sitemaps, redirects). A Worker port that
+  keeps them is prepared in `stawi-opportunities/opportunities#454`
+  (`worker/index.ts` shim); merge it before cutting those projects over.
 - `stawi.org/website` uses `functions/api/contact.js`: `hugo.toml` sets the
   enquiry form endpoint to `/api/contact`. A pure assets-only Worker would
   break the form, so port the Function into the Worker entry point
