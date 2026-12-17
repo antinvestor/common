@@ -37,13 +37,25 @@ Routes:Edit and DNS:Edit (the Worker custom domain creates the DNS record).
 
 Set the variables before the include (or pass them on the command line).
 `CF_ASSETS_DIR` defaults to `public`, or `$(UI_DIR)/build/web` when
-`HAS_UI=true`. `CF_VERIFY_URL` defaults to `https://$(CF_DOMAIN)`. Use
-`CF_ENV=staging` to deploy a wrangler `env.staging` block.
+`HAS_UI=true`. `CF_VERIFY_URL` defaults to `https://$(CF_DOMAIN)`.
+`CF_ENV` defaults to `production` and selects the wrangler environment
+(`wrangler deploy --env $(CF_ENV)`).
 
-## Worker configuration
+## Standard Worker layout
 
-Assets-only Worker, one per Pages project. The domain stays the same; the
-`routes` entry attaches it as a Worker custom domain:
+Every site has one Worker with two environments: `production` (the live
+domain) and `dev` (the staging domain or a `workers.dev` name). The Worker
+name matches the brand:
+
+| Site | Worker | Dev Worker | Domains |
+|---|---|---|---|
+| stawi.org (website) | `stawi-org` | `stawi-org-dev` | stawi.org / staging.stawi.org |
+| stawicv.com (opportunities) | `stawicv` | `stawicv-dev` | stawicv.com, www / - |
+| thesa.stawi.org | `thesa` | `thesa-dev` | thesa.stawi.org / thesa-dev.stawi.org |
+| antinvestor (service-fintech) | `antinvestor` | `antinvestor-dev` | - / - |
+
+Shared settings live at the top level; each environment sets `name` and
+`routes` (assets, `main` and `compatibility_date` are inherited):
 
 ```jsonc
 {
@@ -53,7 +65,16 @@ Assets-only Worker, one per Pages project. The domain stays the same; the
     "directory": "./build/web",
     "not_found_handling": "single-page-application"
   },
-  "routes": [{ "pattern": "thesa.stawi.org", "custom_domain": true }]
+  "env": {
+    "production": {
+      "name": "thesa",
+      "routes": [{ "pattern": "thesa.stawi.org", "custom_domain": true }]
+    },
+    "dev": {
+      "name": "thesa-dev",
+      "routes": [{ "pattern": "thesa-dev.stawi.org", "custom_domain": true }]
+    }
+  }
 }
 ```
 
@@ -61,6 +82,7 @@ For Hugo output use `"directory": "./public"` and
 `"not_found_handling": "404-page"` (`_headers` and `_redirects` in the assets
 directory are still honoured). `wrangler.jsonc` paths are relative to the
 config file, so either put the config at the repo root or adjust `directory`.
+Copy `compatibility_date` from the Pages project being replaced.
 
 ## Migration order (safest first)
 

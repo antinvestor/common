@@ -16,7 +16,7 @@
 #                     $(UI_DIR)/build/web when HAS_UI=true)
 #   CF_DOMAIN         custom domain served by the Worker (e.g. thesa.stawi.org)
 #   CF_PAGES_PROJECT  legacy Pages project retired after cutover
-#   CF_ENV            wrangler environment passed as --env (default: none)
+#   CF_ENV            wrangler environment passed as --env (default: production)
 #   CF_VERIFY_URL     URL polled by cf-verify (default: https://$(CF_DOMAIN))
 #   CF_VERIFY_RETRIES attempts, 5s apart (default: 30)
 #   CF_WRANGLER       wrangler command (default: npx --yes wrangler@4)
@@ -41,10 +41,10 @@ CF_CONFIG         ?= wrangler.jsonc
 CF_ASSETS_DIR     ?= $(if $(filter true,$(HAS_UI)),$(UI_DIR)/build/web,public)
 CF_DOMAIN         ?=
 CF_PAGES_PROJECT  ?=
-CF_ENV            ?=
 CF_VERIFY_URL     ?= $(if $(CF_DOMAIN),https://$(CF_DOMAIN),)
 CF_VERIFY_RETRIES ?= 30
 CF_API_BASE       ?= https://api.cloudflare.com/client/v4
+CF_ENV            ?= production
 CF_WRANGLER_ARGS  ?= --env=$(CF_ENV)
 CONFIRM           ?=
 
