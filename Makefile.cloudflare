@@ -1,0 +1,157 @@
+# Makefile.cloudflare - Shared Cloudflare Workers / Pages targets.
+#
+# Include this from a repo Makefile after setting the CF_* variables:
+#   CF_MAKEFILE := .tmp/Makefile.cloudflare
+#   ifeq (,$(wildcard $(CF_MAKEFILE)))
+#     $(shell mkdir -p .tmp && curl -sSfL \
+#       https://raw.githubusercontent.com/antinvestor/common/main/Makefile.cloudflare \
+#       -o $(CF_MAKEFILE))
+#   endif
+#   -include $(CF_MAKEFILE)
+#
+# Configuration:
+#   CF_WORKER_NAME    Worker name; enables the cf-* targets
+#   CF_CONFIG         wrangler config file (default: wrangler.jsonc)
+#   CF_ASSETS_DIR     static assets directory (default: public, or
+#                     $(UI_DIR)/build/web when HAS_UI=true)
+#   CF_DOMAIN         custom domain served by the Worker (e.g. thesa.stawi.org)
+#   CF_PAGES_PROJECT  legacy Pages project retired after cutover
+#   CF_ENV            wrangler environment passed as --env (default: production)
+#   CF_VERIFY_URL     URL polled by cf-verify (default: https://$(CF_DOMAIN))
+#   CF_VERIFY_RETRIES attempts, 5s apart (default: 30)
+#   CF_WRANGLER       wrangler command (default: npx --yes wrangler@4)
+#   CF_API_BASE       Cloudflare API base (default: https://api.cloudflare.com/client/v4)
+#
+# Credentials come from the environment, never from the repo:
+#   CLOUDFLARE_API_TOKEN   token with Workers Scripts:Edit, Pages:Edit,
+#                          Zone:Workers Routes:Edit and DNS:Edit
+#   CLOUDFLARE_ACCOUNT_ID  32-char account id
+#
+# Typical sequence for one project:
+#   make cf-check
+#   make cf-deploy             # Worker only; the domain stays on Pages
+#   make cf-cutover CONFIRM=1  # detach domain from Pages, deploy, verify 200,
+#                              # delete the Pages project (rolls the domain
+#                              # back to Pages if verification fails)
+
+HAS_UI            ?= false
+UI_DIR            ?= ui
+CF_WRANGLER       ?= npx --yes wrangler@4
+CF_CONFIG         ?= wrangler.jsonc
+CF_ASSETS_DIR     ?= $(if $(filter true,$(HAS_UI)),$(UI_DIR)/build/web,public)
+CF_DOMAIN         ?=
+CF_PAGES_PROJECT  ?=
+CF_VERIFY_URL     ?= $(if $(CF_DOMAIN),https://$(CF_DOMAIN),)
+CF_VERIFY_RETRIES ?= 30
+CF_API_BASE       ?= https://api.cloudflare.com/client/v4
+CF_ENV            ?= production
+CF_WRANGLER_ARGS  ?= --env=$(CF_ENV)
+CONFIRM           ?=
+
+ifneq ($(strip $(CF_WORKER_NAME)),)
+
+_cf_require_credentials = \
+	@test -n "$${CLOUDFLARE_API_TOKEN:-}" || { echo "CLOUDFLARE_API_TOKEN is not set"; exit 1; }; \
+	test -n "$${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "CLOUDFLARE_ACCOUNT_ID is not set"; exit 1; }
+
+_cf_api_check = python3 -c 'import json,sys; d=json.load(sys.stdin); ok=d.get("success"); print("ok" if ok else d.get("errors", d)); sys.exit(0 if ok else 1)'
+
+.PHONY: cf-check
+cf-check: ## Show and validate the Cloudflare Worker deploy configuration
+	@echo "worker:        $(CF_WORKER_NAME)"
+	@echo "config:        $(CF_CONFIG)"
+	@echo "assets:        $(CF_ASSETS_DIR)"
+	@echo "environment:   $(if $(CF_ENV),$(CF_ENV),(default))"
+	@echo "domain:        $(if $(CF_DOMAIN),$(CF_DOMAIN),(none))"
+	@echo "pages project: $(if $(CF_PAGES_PROJECT),$(CF_PAGES_PROJECT),(none))"
+	@echo "verify url:    $(if $(CF_VERIFY_URL),$(CF_VERIFY_URL),(none))"
+	@test -f "$(CF_CONFIG)" || { echo "missing $(CF_CONFIG)"; exit 1; }
+	@test -d "$(CF_ASSETS_DIR)" || { echo "missing assets directory $(CF_ASSETS_DIR) (build first)"; exit 1; }
+
+.PHONY: cf-deploy
+cf-deploy: cf-check ## Deploy the Worker (domain unchanged)
+	$(_cf_require_credentials)
+	$(CF_WRANGLER) deploy $(CF_WRANGLER_ARGS) --config "$(CF_CONFIG)"
+
+.PHONY: cf-verify
+cf-verify: ## Poll CF_VERIFY_URL until it answers HTTP 200
+	@test -n "$(CF_VERIFY_URL)" || { echo "set CF_DOMAIN or CF_VERIFY_URL"; exit 1; }
+	@echo "==> verifying $(CF_VERIFY_URL)"
+	@for i in $$(seq 1 $(CF_VERIFY_RETRIES)); do \
+		code=$$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$(CF_VERIFY_URL)" 2>/dev/null || true); \
+		code=$${code:-000}; \
+		if [ "$$code" = "200" ]; then \
+			echo "OK: $(CF_VERIFY_URL) -> 200"; \
+			exit 0; \
+		fi; \
+		echo "attempt $$i/$(CF_VERIFY_RETRIES): $(CF_VERIFY_URL) -> $$code"; \
+		sleep 5; \
+	done; \
+	echo "FAILED: $(CF_VERIFY_URL) never returned 200"; \
+	exit 1
+
+.PHONY: cf-pages-list
+cf-pages-list: ## List Pages projects and their custom domains
+	$(_cf_require_credentials)
+	@curl -fsS -H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+		"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects" \
+		| python3 -c 'import json,sys; d=json.load(sys.stdin); \
+			[print(p["name"], "->", ", ".join(x["name"] for x in p.get("domains") or []) or "(no domain)") for p in d.get("result", [])]'
+
+.PHONY: cf-cutover
+cf-cutover: cf-check ## Move CF_DOMAIN to the Worker, verify 200, retire CF_PAGES_PROJECT (CONFIRM=1)
+	@test "$(CONFIRM)" = "1" || { \
+		echo "Refusing to cut over without CONFIRM=1"; \
+		echo "This detaches $(CF_DOMAIN) from Pages and deletes $(CF_PAGES_PROJECT)."; \
+		exit 1; }
+	@test -n "$(CF_DOMAIN)" || { echo "CF_DOMAIN is not set"; exit 1; }
+	@test -n "$(CF_PAGES_PROJECT)" || { echo "CF_PAGES_PROJECT is not set"; exit 1; }
+	$(_cf_require_credentials)
+	@echo "==> status before cutover"
+	@curl -sS -o /dev/null -w 'before: %{http_code}\n' --max-time 20 "$(CF_VERIFY_URL)" || true
+	@echo "==> detaching $(CF_DOMAIN) from Pages project $(CF_PAGES_PROJECT)"
+	@curl -fsS -X DELETE \
+		-H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+		"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects/$(CF_PAGES_PROJECT)/domains/$(CF_DOMAIN)" \
+		| $(_cf_api_check) \
+		|| { echo "could not detach the Pages domain; nothing else changed"; exit 1; }
+	@echo "==> deploying the Worker (attaches the custom domain from $(CF_CONFIG))"
+	@if ! $(CF_WRANGLER) deploy $(CF_WRANGLER_ARGS) --config "$(CF_CONFIG)" \
+		|| ! $(MAKE) -f $(firstword $(MAKEFILE_LIST)) cf-verify; then \
+		echo "==> cutover failed; re-attaching $(CF_DOMAIN) to Pages project $(CF_PAGES_PROJECT)"; \
+		curl -sS -X POST \
+			-H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+			-H 'Content-Type: application/json' \
+			--data '{"name":"$(CF_DOMAIN)"}' \
+			"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects/$(CF_PAGES_PROJECT)/domains"; \
+		echo; \
+		exit 1; \
+	fi
+	@echo "==> $(CF_VERIFY_URL) is answering 200 from the Worker; deleting Pages project $(CF_PAGES_PROJECT)"
+	@curl -fsS -X DELETE \
+		-H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+		"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects/$(CF_PAGES_PROJECT)" \
+		| $(_cf_api_check)
+	@echo "==> cutover complete: $(CF_DOMAIN) -> Worker $(CF_WORKER_NAME)"
+
+.PHONY: cf-retire-pages
+cf-retire-pages: ## Delete a domain-less Pages project (CONFIRM=1)
+	@test "$(CONFIRM)" = "1" || { echo "Refusing to delete without CONFIRM=1"; exit 1; }
+	@test -n "$(CF_PAGES_PROJECT)" || { echo "CF_PAGES_PROJECT is not set"; exit 1; }
+	$(_cf_require_credentials)
+	@echo "==> checking $(CF_PAGES_PROJECT) has no custom domains"
+	@domains=$$(curl -fsS -H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+		"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects/$(CF_PAGES_PROJECT)" \
+		| python3 -c 'import json,sys; d=json.load(sys.stdin); print(",".join(x["name"] for x in (d.get("result") or {}).get("domains") or []))'); \
+	if [ -n "$$domains" ]; then \
+		echo "refusing: $(CF_PAGES_PROJECT) still serves $$domains (use cf-cutover)"; \
+		exit 1; \
+	fi
+	@echo "==> deleting Pages project $(CF_PAGES_PROJECT)"
+	@curl -fsS -X DELETE \
+		-H "Authorization: Bearer $${CLOUDFLARE_API_TOKEN:-}" \
+		"$(CF_API_BASE)/accounts/$${CLOUDFLARE_ACCOUNT_ID:-}/pages/projects/$(CF_PAGES_PROJECT)" \
+		| $(_cf_api_check)
+	@echo "==> retired Pages project $(CF_PAGES_PROJECT)"
+
+endif # CF_WORKER_NAME
