@@ -166,9 +166,13 @@ jobs:
         id: deps
         run: $PUB pub get
 
+      # Code generation takes well under a minute. A builder crash can leave
+      # build_runner running without exiting; the step then fails after 10
+      # minutes instead of holding the job until GitHub's 6-hour limit.
       - name: Generate code
         id: gen
         if: matrix.package.build_runner
+        timeout-minutes: 10
         run: dart run build_runner build --delete-conflicting-outputs
 
       # Later gates run even when an earlier one failed, so one run reports
