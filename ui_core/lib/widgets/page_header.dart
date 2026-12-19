@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'breadcrumb.dart';
 
@@ -30,7 +30,7 @@ class PageHeader extends StatelessWidget {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
             ),
-            if (actions != null) ...actions!,
+            ...?actions,
           ],
         ),
       ],

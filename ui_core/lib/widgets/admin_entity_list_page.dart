@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:csv/csv.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:antinvestor_ui_core/responsive/breakpoints.dart';
+
 import 'page_header.dart';
 
 /// Configuration for a form field in the edit panel.
@@ -761,9 +762,8 @@ class _EditSlideOverState extends State<_EditSlideOver>
       children: [
         Text(
           field.label,
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
         switch (field.type) {

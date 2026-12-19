@@ -15,8 +15,10 @@ import 'service_analytics_spec.dart';
 /// attached, returning the raw response. This keeps ui_core free of any
 /// app-specific auth dependency: the Thesa UI wires AuthRuntime.fetch in,
 /// other apps wire a plain authenticated [http.Client].
-typedef AnalyticsTransport =
-    Future<http.Response> Function(String path, {Object? body});
+typedef AnalyticsTransport = Future<http.Response> Function(
+  String path, {
+  Object? body,
+});
 
 /// Error returned by the Thesa analytics API (non-200 response).
 ///

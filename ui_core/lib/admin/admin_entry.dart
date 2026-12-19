@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'admin_entry_impl_stub.dart'
     if (dart.library.js_interop) 'admin_entry_impl_web.dart'

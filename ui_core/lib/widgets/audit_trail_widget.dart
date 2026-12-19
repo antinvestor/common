@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Displays a single audit trail entry with who, what, when, why, and where.
 class AuditTrailEntry extends StatelessWidget {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Trend direction for a metric compared to its previous period.
 enum MetricTrend { up, down, flat }

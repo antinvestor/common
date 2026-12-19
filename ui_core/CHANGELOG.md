@@ -1,3 +1,13 @@
+## 0.10.0
+
+- **Breaking:** built on `material_ui` instead of `package:flutter/material.dart`,
+  which Flutter 3.47 deprecated. Apps must import Material from `material_ui`
+  too: the two have separate `Theme` and `TextTheme` types, so a mix does not
+  pick up the app's theme.
+- **Breaking:** moves to `go_router` 18, `flutter_secure_storage` 11,
+  `geocoding` 5 and `google_fonts` 9. `flutter_secure_storage` 11 cannot read
+  data written by versions before 10.
+
 ## 0.9.0
 
 - Add the partition configuration wizard contract: `PartitionConfigStep`
