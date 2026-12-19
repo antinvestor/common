@@ -30,7 +30,8 @@ dependencies:
   flutter_riverpod: ^3.3.1
   flutter_secure_storage: ^11.2.0
   geocoding: ^5.1.0
-  geolocator: ^14.0.2
+  # 14.0.1 is the last that works with connectivity_plus 7.3.2 (dbus 0.8).
+  geolocator: ^14.0.1
   go_router: ^18.2.1
   google_fonts: ^9.0.0
   http: ^1.6.0
