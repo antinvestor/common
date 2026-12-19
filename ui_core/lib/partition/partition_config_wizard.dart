@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:antinvestor_ui_core/actions/admin_action.dart';
 import 'package:antinvestor_ui_core/partition/partition_config.dart';
@@ -146,8 +146,9 @@ class PartitionConfigWizardState extends State<PartitionConfigWizard> {
       if (state == null || state.busy || state.error != null) continue;
       final findings =
           state.check?.findings ?? const <PartitionConfigFinding>[];
-      if (findings.any((f) => f.status == PartitionConfigStatus.blocked))
+      if (findings.any((f) => f.status == PartitionConfigStatus.blocked)) {
         continue;
+      }
       if (!findings.any((f) => f.canApply)) continue;
       await _plan(step);
       await _apply(step);
@@ -270,8 +271,9 @@ class _StepCard extends StatelessWidget {
     if (state.error != null) return PartitionConfigStatus.needsAttention;
     final findings = state.check?.findings ?? const <PartitionConfigFinding>[];
     if (findings.isEmpty) return PartitionConfigStatus.needsAttention;
-    if (findings.every((f) => f.status == PartitionConfigStatus.ok))
+    if (findings.every((f) => f.status == PartitionConfigStatus.ok)) {
       return PartitionConfigStatus.ok;
+    }
     for (final s in [
       PartitionConfigStatus.blocked,
       PartitionConfigStatus.drift,

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A polished form field wrapper that provides a label, description,
 /// and consistent styling across all create/edit forms.

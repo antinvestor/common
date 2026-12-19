@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Reusable entity list page with search bar, action button, item count,
 /// and paginated item list with optional "Load More".

@@ -145,7 +145,7 @@ final deviceLocationProvider = FutureProvider<DeviceLocation>((ref) async {
 
   if (position != null) {
     try {
-      final placemarks = await placemarkFromCoordinates(
+      final placemarks = await Geocoding().placemarkFromCoordinates(
         position.latitude,
         position.longitude,
       );

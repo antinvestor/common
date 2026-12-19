@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Placeholder page for sections not yet implemented.
 /// Shows a polished empty state with icon, title, and description.

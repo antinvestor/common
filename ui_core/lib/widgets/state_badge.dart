@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_common/antinvestor_api_common.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Displays a colored badge for entity state.
 class StateBadge extends StatelessWidget {
