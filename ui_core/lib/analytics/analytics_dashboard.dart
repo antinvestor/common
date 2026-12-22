@@ -7,6 +7,7 @@ import '../responsive/breakpoints.dart';
 import '../widgets/page_header.dart';
 import 'analytics_models.dart';
 import 'analytics_provider.dart';
+import 'change_summary.dart';
 import 'distribution_chart.dart';
 import 'metrics_row.dart';
 import 'time_range_selector.dart';
@@ -112,6 +113,7 @@ class AnalyticsDashboard extends ConsumerStatefulWidget {
     this.charts = const [],
     this.tables = const [],
     this.refreshInterval,
+    this.initialTimeRange,
     this.actions,
   });
 
@@ -131,6 +133,9 @@ class AnalyticsDashboard extends ConsumerStatefulWidget {
   /// Optional auto-refresh interval.
   final Duration? refreshInterval;
 
+  /// Range selected on first build (default: last 30 days).
+  final AnalyticsTimeRange? initialTimeRange;
+
   /// Extra action widgets in the header area.
   final List<Widget>? actions;
 
@@ -141,11 +146,12 @@ class AnalyticsDashboard extends ConsumerStatefulWidget {
 class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
   late AnalyticsTimeRange _timeRange;
   Timer? _refreshTimer;
+  DateTime? _lastUpdated;
 
   @override
   void initState() {
     super.initState();
-    _timeRange = AnalyticsTimeRange.last30Days();
+    _timeRange = widget.initialTimeRange ?? AnalyticsTimeRange.last30Days();
     _startAutoRefresh();
   }
 
@@ -188,10 +194,18 @@ class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
     final cs = theme.colorScheme;
 
     // Fetch metrics
-    final metricsAsync = ref.watch(
-      serviceMetricsProvider(
-        ServiceMetricsParams(widget.service, timeRange: _timeRange),
-      ),
+    final metricsParams = ServiceMetricsParams(
+      widget.service,
+      timeRange: _timeRange,
+    );
+    final metricsAsync = ref.watch(serviceMetricsProvider(metricsParams));
+    ref.listen<AsyncValue<List<MetricValue>>>(
+      serviceMetricsProvider(metricsParams),
+      (_, next) {
+        if (next.hasValue) {
+          setState(() => _lastUpdated = DateTime.now());
+        }
+      },
     );
 
     return SingleChildScrollView(
@@ -205,6 +219,16 @@ class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
             breadcrumbs:
                 widget.breadcrumbs ?? ['Services', widget.title, 'Analytics'],
             actions: [
+              if (_lastUpdated != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    'Updated ${_formatUpdated(_lastUpdated!)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               // Refresh button
               IconButton(
                 icon: const Icon(Icons.refresh),
@@ -221,6 +245,7 @@ class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
             scrollDirection: Axis.horizontal,
             child: TimeRangeSelector(
               value: _timeRange,
+              initialPreset: _presetFor(_timeRange),
               onChanged: (range) {
                 setState(() => _timeRange = range);
               },
@@ -228,10 +253,17 @@ class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
           ),
           const SizedBox(height: 20),
 
-          // KPI metrics row
+          // KPI metrics row, followed by the "what changed" strip for
+          // KPIs that carry a previous-period value.
           if (widget.metrics.isNotEmpty)
             metricsAsync.when(
-              data: (metrics) => MetricsRow(metrics: metrics),
+              data: (metrics) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MetricsRow(metrics: metrics),
+                  ChangeSummary(metrics: metrics),
+                ],
+              ),
               loading: () => MetricsRow(
                 metrics: const [],
                 isLoading: true,
@@ -260,6 +292,17 @@ class _AnalyticsDashboardState extends ConsumerState<AnalyticsDashboard> {
         ],
       ),
     );
+  }
+
+  /// The preset button matching a range's duration, so the selector shows
+  /// the range the dashboard actually opened with.
+  static TimeRangePreset _presetFor(AnalyticsTimeRange range) {
+    final hours = range.duration.inHours;
+    if (hours <= 25) return TimeRangePreset.last24h;
+    if (hours <= 24 * 8) return TimeRangePreset.last7d;
+    if (hours <= 24 * 31) return TimeRangePreset.last30d;
+    if (hours <= 24 * 91) return TimeRangePreset.last90d;
+    return TimeRangePreset.lastYear;
   }
 
   Widget _buildChartsGrid(bool isDesktop, ColorScheme cs, ThemeData theme) {
@@ -443,6 +486,13 @@ class _TopNSection extends ConsumerWidget {
       error: (e, _) => _ErrorCard(message: 'Failed to load data: $e'),
     );
   }
+}
+
+/// HH:mm:ss in the viewer's local time for the "Updated" stamp.
+String _formatUpdated(DateTime time) {
+  final local = time.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
 }
 
 class _ErrorCard extends StatelessWidget {

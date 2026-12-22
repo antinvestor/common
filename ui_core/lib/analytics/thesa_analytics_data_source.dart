@@ -78,26 +78,69 @@ class ThesaAnalyticsDataSource implements AnalyticsDataSource {
     final spec = _specs[service];
     if (spec == null || spec.kpis.isEmpty) return const <MetricValue>[];
 
-    final values = await Future.wait([
-      for (final kpi in spec.kpis)
-        queryScalar(
-          metric: kpi.metric,
-          aggregation: kpi.aggregation,
-          filters: {...spec.baseFilters, ...?kpi.filters},
-          timeRange: timeRange,
-        ),
-    ]);
+    // The comparison window is the equal-length range immediately before
+    // the selected one, so both cover the same amount of activity.
+    final previousRange = timeRange == null
+        ? null
+        : AnalyticsTimeRange(
+            start: timeRange.start.subtract(timeRange.duration),
+            end: timeRange.start,
+            granularity: timeRange.granularity,
+          );
 
-    return [
-      for (var i = 0; i < spec.kpis.length; i++)
-        MetricValue(
-          key: spec.kpis[i].key,
-          label: spec.kpis[i].label,
-          value: values[i],
-          unit: spec.kpis[i].unit,
-          icon: spec.kpis[i].icon,
-        ),
-    ];
+    return Future.wait([
+      for (final kpi in spec.kpis)
+        _metricValue(kpi, spec.baseFilters, timeRange, previousRange),
+    ]);
+  }
+
+  /// Queries one KPI, and the previous window in parallel when the KPI asks
+  /// for a comparison and a time range is known.
+  Future<MetricValue> _metricValue(
+    KpiSpec kpi,
+    Map<String, String> baseFilters,
+    AnalyticsTimeRange? timeRange,
+    AnalyticsTimeRange? previousRange,
+  ) async {
+    final filters = {...baseFilters, ...?kpi.filters};
+    final current = queryScalar(
+      metric: kpi.metric,
+      aggregation: kpi.aggregation,
+      filters: filters,
+      timeRange: timeRange,
+    );
+    final previous = kpi.comparePrevious && previousRange != null
+        ? queryScalar(
+            metric: kpi.metric,
+            aggregation: kpi.aggregation,
+            filters: filters,
+            timeRange: previousRange,
+          )
+        : Future<double?>.value();
+
+    final values = await Future.wait<double?>([current, previous]);
+    final value = values[0]!;
+    final previousValue = values[1];
+
+    return MetricValue(
+      key: kpi.key,
+      label: kpi.label,
+      value: value,
+      previousValue: previousValue,
+      trend: previousValue == null
+          ? null
+          : value > previousValue
+          ? MetricTrend.up
+          : value < previousValue
+          ? MetricTrend.down
+          : MetricTrend.flat,
+      unit: kpi.unit,
+      icon: kpi.icon,
+      warnAbove: kpi.warnAbove,
+      criticalAbove: kpi.criticalAbove,
+      warnBelow: kpi.warnBelow,
+      criticalBelow: kpi.criticalBelow,
+    );
   }
 
   @override

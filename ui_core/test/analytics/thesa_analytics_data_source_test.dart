@@ -567,6 +567,139 @@ void main() {
     });
   });
 
+  group('previous-period comparison', () {
+    const compareSpec = ServiceAnalyticsSpec(
+      service: 'payment',
+      baseFilters: {'service': 'payment'},
+      kpis: [
+        KpiSpec(
+          'succeeded',
+          label: 'Succeeded',
+          metric: 'payments_succeeded_total',
+          comparePrevious: true,
+          warnAbove: 100,
+          criticalAbove: 200,
+        ),
+      ],
+    );
+
+    test(
+      'queries the equal-length preceding window and fills the trend',
+      () async {
+        final transport = MockTransport((_, body) {
+          final start = body['time_range']['start'] as String;
+          return ok({'value': start == '2026-05-25T00:00:00.000Z' ? 100 : 150});
+        });
+        final source = ThesaAnalyticsDataSource(
+          transport.call,
+          specs: const [compareSpec],
+        );
+
+        final metrics = await source.getMetrics(
+          'payment',
+          timeRange: fixedRange,
+        );
+
+        expect(transport.requests, hasLength(2));
+        expect(transport.requests[0].body['time_range'], fixedRangeJson);
+        expect(transport.requests[1].body['time_range'], {
+          'start': '2026-05-25T00:00:00.000Z',
+          'end': '2026-06-01T00:00:00.000Z',
+        });
+        expect(transport.requests[1].body['filters'], {'service': 'payment'});
+
+        final metric = metrics.single;
+        expect(metric.value, 150);
+        expect(metric.previousValue, 100);
+        expect(metric.trend, MetricTrend.up);
+        expect(metric.changePercent, 50);
+        expect(metric.severity, MetricSeverity.warning);
+        expect(metric.trendIsUnhealthy, isTrue);
+      },
+    );
+
+    test('skips the comparison without a time range', () async {
+      final transport = MockTransport((_, _) => ok({'value': 5}));
+      final source = ThesaAnalyticsDataSource(
+        transport.call,
+        specs: const [compareSpec],
+      );
+
+      final metrics = await source.getMetrics('payment');
+
+      expect(transport.requests, hasLength(1));
+      expect(metrics.single.previousValue, isNull);
+      expect(metrics.single.trend, isNull);
+    });
+
+    test(
+      'does not query twice when the KPI does not ask for a comparison',
+      () async {
+        const plainSpec = ServiceAnalyticsSpec(
+          service: 'payment',
+          kpis: [KpiSpec('k', label: 'K', metric: 'm')],
+        );
+        final transport = MockTransport((_, _) => ok({'value': 1}));
+        final source = ThesaAnalyticsDataSource(
+          transport.call,
+          specs: const [plainSpec],
+        );
+
+        await source.getMetrics('payment', timeRange: fixedRange);
+
+        expect(transport.requests, hasLength(1));
+      },
+    );
+
+    test('0 -> positive is new activity, not a percentage change', () async {
+      final transport = MockTransport((_, body) {
+        final start = body['time_range']['start'] as String;
+        return ok({'value': start == '2026-05-25T00:00:00.000Z' ? 0 : 7});
+      });
+      final source = ThesaAnalyticsDataSource(
+        transport.call,
+        specs: const [compareSpec],
+      );
+
+      final metric = (await source.getMetrics(
+        'payment',
+        timeRange: fixedRange,
+      )).single;
+
+      expect(metric.trend, MetricTrend.up);
+      expect(metric.changePercent, isNull);
+      expect(metric.isNewActivity, isTrue);
+    });
+
+    test(
+      'below-threshold KPIs are critical when the value drops too low',
+      () async {
+        const rateSpec = ServiceAnalyticsSpec(
+          service: 'payment',
+          kpis: [
+            KpiSpec(
+              'success_rate',
+              label: 'Success rate',
+              metric: 'm',
+              warnBelow: 90,
+              criticalBelow: 75,
+            ),
+          ],
+        );
+        final transport = MockTransport((_, _) => ok({'value': 70}));
+        final source = ThesaAnalyticsDataSource(
+          transport.call,
+          specs: const [rateSpec],
+        );
+
+        final metric = (await source.getMetrics('payment')).single;
+
+        expect(metric.severity, MetricSeverity.critical);
+        expect(metric.higherIsWorse, isFalse);
+      },
+    );
+  });
+
   group('ServiceAnalyticsSpec', () {
     test('metricKeys preserves KPI declaration order', () {
       expect(paymentSpec.metricKeys, ['total', 'avg_amount']);

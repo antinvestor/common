@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 /// Trend direction for a metric compared to its previous period.
 enum MetricTrend { up, down, flat }
 
+/// How a metric value sits against its configured thresholds.
+///
+/// [ok] also covers metrics that declare no thresholds at all.
+enum MetricSeverity { ok, warning, critical }
+
 /// Time granularity for bucketing time series data.
 ///
 /// Names match the Thesa analytics API `step` allowlist exactly.
@@ -34,6 +39,10 @@ class MetricValue {
     this.unit,
     this.icon,
     this.trend,
+    this.warnAbove,
+    this.criticalAbove,
+    this.warnBelow,
+    this.criticalBelow,
   });
 
   final String key;
@@ -46,6 +55,62 @@ class MetricValue {
 
   final IconData? icon;
   final MetricTrend? trend;
+
+  /// Thresholds for metrics that are unhealthy when high (errors, failures,
+  /// backlog): the value is a warning or critical once it exceeds them.
+  /// A threshold of 0 therefore means "any positive value".
+  final double? warnAbove;
+  final double? criticalAbove;
+
+  /// Thresholds for metrics that are unhealthy when low (success rate,
+  /// availability): the value is a warning or critical once it drops below
+  /// them.
+  final double? warnBelow;
+  final double? criticalBelow;
+
+  /// Whether any threshold is declared for this metric.
+  bool get hasThreshold =>
+      warnAbove != null ||
+      criticalAbove != null ||
+      warnBelow != null ||
+      criticalBelow != null;
+
+  /// Whether a rising value is the unhealthy direction (thresholds above).
+  bool get higherIsWorse => warnAbove != null || criticalAbove != null;
+
+  /// Severity of [value] against the declared thresholds. Comparisons are
+  /// strict, so a threshold of 0 fires only on a positive value.
+  MetricSeverity get severity {
+    if (criticalAbove != null && value > criticalAbove!) {
+      return MetricSeverity.critical;
+    }
+    if (criticalBelow != null && value < criticalBelow!) {
+      return MetricSeverity.critical;
+    }
+    if (warnAbove != null && value > warnAbove!) return MetricSeverity.warning;
+    if (warnBelow != null && value < warnBelow!) return MetricSeverity.warning;
+    return MetricSeverity.ok;
+  }
+
+  /// Whether the move from [previousValue] to [value] is in the unhealthy
+  /// direction. Without thresholds the historical default applies (up good,
+  /// down bad).
+  bool get trendIsUnhealthy {
+    switch (trend) {
+      case MetricTrend.up:
+        return higherIsWorse;
+      case MetricTrend.down:
+        return hasThreshold && !higherIsWorse;
+      case MetricTrend.flat:
+      case null:
+        return false;
+    }
+  }
+
+  /// Activity that did not exist in the previous period (0 -> positive),
+  /// where a percentage change cannot be computed.
+  bool get isNewActivity =>
+      previousValue != null && previousValue == 0 && value > 0;
 
   /// Percentage change from [previousValue] to [value].
   double? get changePercent => previousValue != null && previousValue != 0
