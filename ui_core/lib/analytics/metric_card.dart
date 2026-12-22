@@ -40,11 +40,27 @@ class MetricCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    final trendColor = switch (metric.trend) {
-      MetricTrend.up => Colors.green.shade600,
-      MetricTrend.down => cs.error,
-      MetricTrend.flat || null => cs.onSurfaceVariant,
+    final severityColor = switch (metric.severity) {
+      MetricSeverity.critical => cs.error,
+      MetricSeverity.warning => Colors.amber.shade700,
+      MetricSeverity.ok => null,
     };
+    // Thresholds decide the color of a move when they are declared: rising
+    // is bad for error counters, falling is bad for success rates. Without
+    // thresholds the historical default (up good, down bad) applies.
+    final trendColor =
+        severityColor ??
+        (metric.hasThreshold
+            ? (metric.trend == MetricTrend.flat || metric.trend == null
+                  ? cs.onSurfaceVariant
+                  : metric.trendIsUnhealthy
+                  ? cs.error
+                  : Colors.green.shade600)
+            : switch (metric.trend) {
+                MetricTrend.up => Colors.green.shade600,
+                MetricTrend.down => cs.error,
+                MetricTrend.flat || null => cs.onSurfaceVariant,
+              });
     final trendIcon = switch (metric.trend) {
       MetricTrend.up => Icons.trending_up,
       MetricTrend.down => Icons.trending_down,
@@ -52,6 +68,7 @@ class MetricCard extends StatelessWidget {
     };
 
     final changePercent = metric.changePercent;
+    final showChange = changePercent != null || metric.isNewActivity;
     final formattedValue = formatMetricValue(metric.value, metric.unit);
 
     return Container(
@@ -59,7 +76,7 @@ class MetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
+        border: Border.all(color: severityColor ?? cs.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,7 +98,7 @@ class MetricCard extends StatelessWidget {
                   ),
                 ),
               const Spacer(),
-              if (changePercent != null)
+              if (showChange)
                 Flexible(
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -99,7 +116,9 @@ class MetricCard extends StatelessWidget {
                         const SizedBox(width: 2),
                         Flexible(
                           child: Text(
-                            '${changePercent.abs().toStringAsFixed(1)}%',
+                            metric.isNewActivity
+                                ? 'new'
+                                : '${changePercent!.abs().toStringAsFixed(1)}%',
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: trendColor,

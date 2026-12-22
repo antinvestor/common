@@ -87,6 +87,7 @@ export 'analytics/service_analytics_spec.dart';
 export 'analytics/thesa_analytics_data_source.dart';
 export 'analytics/metric_card.dart';
 export 'analytics/metrics_row.dart';
+export 'analytics/change_summary.dart';
 export 'analytics/time_series_chart.dart';
 export 'analytics/distribution_chart.dart';
 export 'analytics/top_n_list.dart';

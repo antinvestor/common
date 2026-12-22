@@ -1,3 +1,16 @@
+## 0.10.1
+
+- Analytics change detection: `KpiSpec` gains `comparePrevious` (also queries
+  the equal-length previous window and fills `MetricValue.previousValue`,
+  `trend` and `changePercent`) and `warnAbove` / `criticalAbove` /
+  `warnBelow` / `criticalBelow` thresholds (`MetricValue.severity`,
+  `trendIsUnhealthy`, `isNewActivity`). Metric cards color by severity and
+  show new activity as `new`.
+- Add `ChangeSummary`, the "what changed" strip listing the largest KPI moves
+  with their previous → current values.
+- `AnalyticsDashboard` gains `initialTimeRange` and shows when the data was
+  last updated next to the refresh action.
+
 ## 0.10.0
 
 - **Breaking:** built on `material_ui` instead of `package:flutter/material.dart`,

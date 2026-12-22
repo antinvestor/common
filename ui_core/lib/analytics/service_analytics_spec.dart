@@ -16,6 +16,11 @@ class KpiSpec {
     this.filters,
     this.unit,
     this.icon,
+    this.comparePrevious = false,
+    this.warnAbove,
+    this.criticalAbove,
+    this.warnBelow,
+    this.criticalBelow,
   });
 
   /// Stable identifier, also used as the [MetricValue.key].
@@ -37,6 +42,21 @@ class KpiSpec {
   final String? unit;
 
   final IconData? icon;
+
+  /// Also query the equal-length window before the selected one, so the
+  /// card shows the trend and percentage change. Costs one extra scalar
+  /// query per KPI and needs a [timeRange] on the dashboard.
+  final bool comparePrevious;
+
+  /// Thresholds above which the KPI is a warning or critical (errors,
+  /// failures, backlog).
+  final double? warnAbove;
+  final double? criticalAbove;
+
+  /// Thresholds below which the KPI is a warning or critical (success
+  /// rate, availability).
+  final double? warnBelow;
+  final double? criticalBelow;
 }
 
 /// Per-service analytics catalog: declares WHAT a service's analytics page
