@@ -3,20 +3,25 @@ on:
   workflow_call: {}
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 # Approves Dependabot PRs only. Merging is done by auto-merge-labeled.yml,
 # which merges a Dependabot PR once every check on its head has passed.
 jobs:
-  auto-merge:
+  approve:
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
     steps:
       - uses: dependabot/fetch-metadata@v2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: gh pr review --approve "$PR_URL"
+      # An approval is a convenience (no required reviews in these repos); a
+      # repository that does not let Actions approve must not leave a failed
+      # check behind that blocks the auto-merge sweep.
+      - name: Approve the pull request
+        continue-on-error: true
+        run: gh pr review --approve "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
