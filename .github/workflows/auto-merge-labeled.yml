@@ -73,7 +73,7 @@ jobs:
                 const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
                 if (held.length) {
                   await approveRuns(runs, prNumber);
-                  return { reason: `pending: approved ${held.length} workflow run(s)` };
+                  return { reason: `pending: approved ${held.length} workflow run(s)`, approved: held.length };
                 }
               }
               const ignored = new Set([selfRun]);
@@ -143,10 +143,11 @@ jobs:
                   }
                   if (fresh.state !== 'open') { entries.delete(prNumber); continue; }
                   const sha = fresh.head.sha;
-                  if (sha === entry.oldSha) continue;
+                  if (entry.oldSha && sha === entry.oldSha) continue;
                   if (!entry.newHead) {
                     entry.newHead = sha;
-                    core.info(`#${prNumber}: updated head ${sha.slice(0, 7)}; waiting for its checks`);
+                    if (entry.oldSha) core.info(`#${prNumber}: updated head ${sha.slice(0, 7)}; waiting for its checks`);
+                    else core.info(`#${prNumber}: waiting for approved checks on ${sha.slice(0, 7)}`);
                   }
                   const v = await verdict(sha, prNumber, entry.allowApprove);
                   if (v.settling) continue;
@@ -211,7 +212,16 @@ jobs:
                   settleUntil = Math.max(settleUntil, Date.now() + (v.waitMs || 0) + 2000);
                   continue;
                 }
-                if (v.reason) { core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${v.reason}`); continue; }
+                if (v.reason) {
+                  core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${v.reason}`);
+                  if (v.approved) {
+                    // GitHub does not fire workflow_run again for runs that were
+                    // held at action_required and later approved; wait here.
+                    updated.set(pr.number, { oldSha: null, allowApprove, deadline: Date.now() + checkWaitMs });
+                    handled.add(pr.number);
+                  }
+                  continue;
+                }
                 try {
                   // `sha` makes the merge fail if the head moved after we checked.
                   await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash' });
