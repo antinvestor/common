@@ -16,9 +16,17 @@ jobs:
       - name: Fetch lint script from common@main
         run: |
           set -e
-          curl -fsSL \
+          # raw.githubusercontent.com occasionally answers 503 to runners; retry
+          # and fall back to the GitHub contents API.
+          if ! curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors \
             -o /tmp/check-dockerfile-multiarch.sh \
-            https://raw.githubusercontent.com/antinvestor/common/main/scripts/check-dockerfile-multiarch.sh
+            https://raw.githubusercontent.com/antinvestor/common/main/scripts/check-dockerfile-multiarch.sh; then
+            curl -fsSL \
+              -H "Authorization: Bearer ${{ github.token }}" \
+              -H "Accept: application/vnd.github.raw" \
+              -o /tmp/check-dockerfile-multiarch.sh \
+              "https://api.github.com/repos/antinvestor/common/contents/scripts/check-dockerfile-multiarch.sh?ref=main"
+          fi
           chmod +x /tmp/check-dockerfile-multiarch.sh
 
       - name: Lint Dockerfiles
