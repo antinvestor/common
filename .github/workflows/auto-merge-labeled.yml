@@ -17,7 +17,7 @@ permissions:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     concurrency:
       group: auto-merge-sweep
       cancel-in-progress: false
@@ -43,8 +43,26 @@ jobs:
             // A sweep triggered by workflow_run arrives just as the last check
             // finishes; wait out the settle window instead of bailing out.
             const maxWaitMs = 4 * 60 * 1000;
+            // After updating a behind PR, wait for its new checks (GitHub does
+            // not fire workflow_run again for runs that were held at
+            // action_required and later approved).
+            const checkWaitMs = 40 * 60 * 1000;
+            const pollMs = 30 * 1000;
             const startedAt = Date.now();
             const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+            async function approveRuns(runs, prNumber) {
+              const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
+              for (const run of held) {
+                try {
+                  await github.rest.actions.approveWorkflowRun({ owner, repo, run_id: run.id });
+                  core.info(`#${prNumber}: approved ${run.name} (${run.id})`);
+                } catch (e) {
+                  core.warning(`#${prNumber}: could not approve ${run.name} (${run.id}): ${e.message}`);
+                }
+              }
+              return held.length;
+            }
 
             async function verdict(sha, prNumber, allowApprove) {
               const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
@@ -54,14 +72,7 @@ jobs:
                 // held at action_required; approve them so the checks run.
                 const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
                 if (held.length) {
-                  for (const run of held) {
-                    try {
-                      await github.rest.actions.approveWorkflowRun({ owner, repo, run_id: run.id });
-                      core.info(`#${prNumber}: approved ${run.name} (${run.id})`);
-                    } catch (e) {
-                      core.warning(`#${prNumber}: could not approve ${run.name} (${run.id}): ${e.message}`);
-                    }
-                  }
+                  await approveRuns(runs, prNumber);
                   return { reason: `pending: approved ${held.length} workflow run(s)` };
                 }
               }
@@ -112,51 +123,59 @@ jobs:
               return { reason: null };
             }
 
-            // Workflow runs created by a GITHUB_TOKEN push (our update-branch)
-            // are held at action_required until approved. Approve every held run
-            // of the new head so the PR's checks run against the current base.
-            async function approveUpdatedBranch(prNumber, oldSha) {
-              let newSha = null;
-              for (let i = 0; i < 20; i++) {
-                try {
-                  const fresh = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
-                  if (fresh.head.sha !== oldSha) { newSha = fresh.head.sha; break; }
-                } catch (e) { /* keep waiting */ }
-                await sleep(2000);
-              }
-              if (!newSha) {
-                core.warning(`#${prNumber}: branch update did not report a new head`);
-                return;
-              }
-              let quiet = 0;
-              for (let i = 0; i < 10; i++) {
-                const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
-                  { owner, repo, head_sha: newSha, per_page: 100 });
-                if (runs.length === 0) { await sleep(3000); continue; }
-                const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
-                for (const run of held) {
+            const merged = [];
+
+            // Wait for the updated branch's new checks, approving the runs that
+            // GitHub holds at action_required, and merge each PR when it passes.
+            async function waitForUpdated(entries) {
+              while (entries.size > 0) {
+                for (const [prNumber, entry] of [...entries.entries()]) {
+                  if (Date.now() >= entry.deadline) {
+                    core.warning(`#${prNumber}: gave up waiting for checks after the branch update`);
+                    entries.delete(prNumber);
+                    continue;
+                  }
+                  let fresh;
                   try {
-                    await github.rest.actions.approveWorkflowRun({ owner, repo, run_id: run.id });
-                    core.info(`#${prNumber}: approved ${run.name} (${run.id})`);
+                    fresh = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
                   } catch (e) {
-                    core.warning(`#${prNumber}: could not approve ${run.name} (${run.id}): ${e.message}`);
+                    continue;
+                  }
+                  if (fresh.state !== 'open') { entries.delete(prNumber); continue; }
+                  const sha = fresh.head.sha;
+                  if (sha === entry.oldSha) continue;
+                  if (!entry.newHead) {
+                    entry.newHead = sha;
+                    core.info(`#${prNumber}: updated head ${sha.slice(0, 7)}; waiting for its checks`);
+                  }
+                  const v = await verdict(sha, prNumber, entry.allowApprove);
+                  if (v.settling) continue;
+                  if (v.reason) {
+                    if (v.reason.startsWith('failing:')) {
+                      core.info(`#${prNumber} @ ${sha.slice(0, 7)}: ${v.reason}`);
+                      entries.delete(prNumber);
+                    }
+                    continue;
+                  }
+                  try {
+                    await github.rest.pulls.merge({ owner, repo, pull_number: prNumber, sha, merge_method: 'squash' });
+                    core.info(`#${prNumber} @ ${sha.slice(0, 7)}: merged after branch update`);
+                    merged.push(prNumber);
+                    entries.delete(prNumber);
+                  } catch (e) {
+                    core.warning(`#${prNumber} @ ${sha.slice(0, 7)}: not merged after update: ${e.message}`);
+                    entries.delete(prNumber);
                   }
                 }
-                if (held.length === 0) {
-                  quiet++;
-                  if (quiet >= 2) break;
-                } else {
-                  quiet = 0;
-                }
-                await sleep(3000);
+                if (entries.size > 0) await sleep(pollMs);
               }
             }
 
             const handled = new Set();
-            const merged = [];
             while (true) {
               const prs = await github.paginate(github.rest.pulls.list,
                 { owner, repo, state: 'open', per_page: 100 });
+              const updated = new Map();
               let sawSettling = false;
               let settleUntil = 0;
               for (const pr of prs) {
@@ -184,7 +203,8 @@ jobs:
                 }
                 if (fresh.state !== 'open' || fresh.draft) continue;
                 const sha = fresh.head.sha;
-                const v = await verdict(sha, pr.number, pr.user.login === 'dependabot[bot]');
+                const allowApprove = fresh.user.login === 'dependabot[bot]';
+                const v = await verdict(sha, pr.number, allowApprove);
                 if (v.settling) {
                   core.info(`#${pr.number} @ ${sha.slice(0, 7)}: waiting for checks to settle`);
                   sawSettling = true;
@@ -206,16 +226,18 @@ jobs:
                     try {
                       await github.rest.pulls.updateBranch({ owner, repo, pull_number: pr.number });
                       core.info(`#${pr.number}: behind the base branch; updated, waiting for its checks`);
-                      await approveUpdatedBranch(pr.number, sha);
+                      updated.set(pr.number, { oldSha: sha, allowApprove, deadline: Date.now() + checkWaitMs });
+                      handled.add(pr.number);
                     } catch (ue) {
                       core.warning(`#${pr.number}: behind the base branch; update failed: ${ue.message}`);
+                      handled.add(pr.number);
                     }
-                    handled.add(pr.number);
                   } else {
                     core.warning(`#${pr.number} @ ${sha.slice(0, 7)}: not merged: ${msg}`);
                   }
                 }
               }
+              if (updated.size > 0) await waitForUpdated(updated);
               if (!sawSettling) break;
               if (Date.now() - startedAt > maxWaitMs) {
                 core.info('stopped waiting for checks to settle');
