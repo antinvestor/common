@@ -164,8 +164,23 @@ jobs:
                     merged.push(prNumber);
                     entries.delete(prNumber);
                   } catch (e) {
-                    core.warning(`#${prNumber} @ ${sha.slice(0, 7)}: not merged after update: ${e.message}`);
-                    entries.delete(prNumber);
+                    const msg = String(e.message || e);
+                    if (/required status checks are expected|not up to date|behind|base branch/i.test(msg)) {
+                      // The base moved while the checks ran; update again.
+                      try {
+                        await github.rest.pulls.updateBranch({ owner, repo, pull_number: prNumber });
+                        core.info(`#${prNumber}: moved behind the base again; updated, waiting for its checks`);
+                        entry.oldSha = sha;
+                        entry.newHead = null;
+                        entry.deadline = Date.now() + checkWaitMs;
+                      } catch (ue) {
+                        core.warning(`#${prNumber}: behind the base again; update failed: ${ue.message}`);
+                        entries.delete(prNumber);
+                      }
+                    } else {
+                      core.warning(`#${prNumber} @ ${sha.slice(0, 7)}: not merged after update: ${msg}`);
+                      entries.delete(prNumber);
+                    }
                   }
                 }
                 if (entries.size > 0) await sleep(pollMs);
