@@ -2,8 +2,9 @@ name: Auto-Merge Labeled PRs
 on:
   workflow_call: {}
 
-# Callers must grant the same permissions on their calling job, and should
-# run this on a schedule: it merges whatever is ready and never waits.
+# Callers must grant the same permissions on their calling job. They should
+# run this on `workflow_run` as well as on a schedule so a Dependabot PR is
+# merged as soon as its checks finish, not at the next scheduled sweep.
 permissions:
   actions: read
   checks: read
@@ -14,7 +15,7 @@ permissions:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     concurrency:
       group: auto-merge-sweep
       cancel-in-progress: false
@@ -32,10 +33,16 @@ jobs:
             const { owner, repo } = context.repo;
             const selfRun = String(context.runId);
             const autoMerge = /^antinvestor\/common\/\.github\/workflows\/(dependabot-auto-merge|auto-merge-labeled)\.yml@/;
+            const autoMergeNames = new Set(['Auto-Merge Labeled PRs', 'Dependabot Auto-Merge']);
             const passed = new Set(['success', 'skipped', 'neutral']);
             // Checks that finished moments ago may be followed by late
             // reporters (chained workflows, external statuses); let them settle.
             const settleMs = 2 * 60 * 1000;
+            // A sweep triggered by workflow_run arrives just as the last check
+            // finishes; wait out the settle window instead of bailing out.
+            const maxWaitMs = 4 * 60 * 1000;
+            const startedAt = Date.now();
+            const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
             async function verdict(sha) {
               const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
@@ -45,7 +52,9 @@ jobs:
               const keyOf = (run) => `${run.workflow_id}:${run.event}`;
               for (const run of runs) {
                 const refs = run.referenced_workflows || [];
-                if (String(run.id) === selfRun || (refs.length > 0 && refs.every((w) => autoMerge.test(w.path)))) {
+                if (String(run.id) === selfRun ||
+                    autoMergeNames.has(run.name) ||
+                    (refs.length > 0 && refs.every((w) => autoMerge.test(w.path)))) {
                   ignored.add(String(run.id));
                   continue;
                 }
@@ -74,40 +83,86 @@ jobs:
                   conclusion: s.state, at: s.updated_at })),
               ];
               const failed = items.filter((i) => i.status === 'completed' && !passed.has(i.conclusion));
-              if (failed.length) return `failing: ${failed.map((i) => `${i.name} (${i.conclusion})`).join(', ')}`;
+              if (failed.length) return { reason: `failing: ${failed.map((i) => `${i.name} (${i.conclusion})`).join(', ')}` };
               const pending = items.filter((i) => i.status !== 'completed');
-              if (pending.length) return `pending: ${pending.map((i) => i.name).join(', ')}`;
-              if (!items.length) return 'no checks yet';
+              if (pending.length) return { reason: `pending: ${pending.map((i) => i.name).join(', ')}` };
+              if (!items.length) return { reason: 'no checks yet' };
               const last = Math.max(...items.map((i) => new Date(i.at || 0).getTime()));
-              if (Date.now() - last < settleMs) return 'settling';
-              return null;
+              if (Date.now() - last < settleMs) {
+                return { settling: true, waitMs: settleMs - (Date.now() - last) };
+              }
+              return { reason: null };
             }
 
-            const prs = await github.paginate(github.rest.pulls.list,
-              { owner, repo, state: 'open', per_page: 100 });
-            for (const pr of prs) {
-              if (pr.draft) continue;
-              if (!pr.labels.some((l) => l.name === 'auto-merge')) {
-                if (pr.user.login !== 'dependabot[bot]') continue;
-                // A Dependabot PR someone else pushed to needs the label.
-                const commits = await github.paginate(github.rest.pulls.listCommits,
-                  { owner, repo, pull_number: pr.number, per_page: 100 });
-                if (commits.some((c) => c.author?.login !== 'dependabot[bot]')) {
-                  core.info(`#${pr.number}: has non-Dependabot commits; label it auto-merge to merge`);
+            const handled = new Set();
+            const merged = [];
+            while (true) {
+              const prs = await github.paginate(github.rest.pulls.list,
+                { owner, repo, state: 'open', per_page: 100 });
+              let sawSettling = false;
+              let settleUntil = 0;
+              for (const pr of prs) {
+                if (pr.draft) continue;
+                if (handled.has(pr.number)) continue;
+                if (!pr.labels.some((l) => l.name === 'auto-merge')) {
+                  if (pr.user.login !== 'dependabot[bot]') continue;
+                  // A Dependabot PR someone else pushed to needs the label.
+                  const commits = await github.paginate(github.rest.pulls.listCommits,
+                    { owner, repo, pull_number: pr.number, per_page: 100 });
+                  if (commits.some((c) => c.author?.login !== 'dependabot[bot]')) {
+                    core.info(`#${pr.number}: has non-Dependabot commits; label it auto-merge to merge`);
+                    handled.add(pr.number);
+                    continue;
+                  }
+                }
+                // Re-read the PR: the list may be stale after a merge or an
+                // update-branch in this same sweep.
+                let fresh;
+                try {
+                  fresh = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
+                } catch (e) {
+                  core.warning(`#${pr.number}: could not read: ${e.message}`);
                   continue;
                 }
+                if (fresh.state !== 'open' || fresh.draft) continue;
+                const sha = fresh.head.sha;
+                const v = await verdict(sha);
+                if (v.settling) {
+                  core.info(`#${pr.number} @ ${sha.slice(0, 7)}: waiting for checks to settle`);
+                  sawSettling = true;
+                  settleUntil = Math.max(settleUntil, Date.now() + (v.waitMs || 0) + 2000);
+                  continue;
+                }
+                if (v.reason) { core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${v.reason}`); continue; }
+                try {
+                  // `sha` makes the merge fail if the head moved after we checked.
+                  await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash' });
+                  core.info(`#${pr.number} @ ${sha.slice(0, 7)}: merged`);
+                  merged.push(pr.number);
+                  handled.add(pr.number);
+                } catch (e) {
+                  const msg = String(e.message || e);
+                  if (/required status checks are expected|not up to date|behind|base branch/i.test(msg)) {
+                    // Strict branch protection: the PR is behind its base.
+                    // Update it so its checks run again against the current base.
+                    try {
+                      await github.rest.pulls.updateBranch({ owner, repo, pull_number: pr.number });
+                      core.info(`#${pr.number}: behind the base branch; updated, waiting for its checks`);
+                    } catch (ue) {
+                      core.warning(`#${pr.number}: behind the base branch; update failed: ${ue.message}`);
+                    }
+                    handled.add(pr.number);
+                  } else {
+                    core.warning(`#${pr.number} @ ${sha.slice(0, 7)}: not merged: ${msg}`);
+                  }
+                }
               }
-              const sha = pr.head.sha;
-              const blocked = await verdict(sha);
-              if (blocked) { core.info(`#${pr.number} @ ${sha.slice(0, 7)}: ${blocked}`); continue; }
-              try {
-                // `sha` makes the merge fail if the head moved after we checked.
-                await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash' });
-                core.info(`#${pr.number} @ ${sha.slice(0, 7)}: merged`);
-                // One merge per sweep: the other PRs were tested against the
-                // old base, so give them a chance to rebase and re-run first.
-                return;
-              } catch (e) {
-                core.warning(`#${pr.number} @ ${sha.slice(0, 7)}: not merged: ${e.message}`);
+              if (!sawSettling) break;
+              if (Date.now() - startedAt > maxWaitMs) {
+                core.info('stopped waiting for checks to settle');
+                break;
               }
+              const wait = settleUntil - Date.now();
+              if (wait > 0) await sleep(wait);
             }
+            core.info(`auto-merge sweep finished: ${merged.length ? 'merged ' + merged.join(', ') : 'nothing merged'}`);
