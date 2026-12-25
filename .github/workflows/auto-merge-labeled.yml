@@ -2,11 +2,13 @@ name: Auto-Merge Labeled PRs
 on:
   workflow_call: {}
 
-# Callers must grant the same permissions on their calling job. They should
-# run this on `workflow_run` as well as on a schedule so a Dependabot PR is
-# merged as soon as its checks finish, not at the next scheduled sweep.
+# Callers must grant the same permissions on their calling job, including
+# actions: write (a branch update made with GITHUB_TOKEN holds its new workflow
+# runs at action_required and this workflow approves them). They should run
+# this on `workflow_run` as well as on a schedule so a Dependabot PR is merged
+# as soon as its checks finish, not at the next scheduled sweep.
 permissions:
-  actions: read
+  actions: write
   checks: read
   contents: write
   pull-requests: write
@@ -44,9 +46,25 @@ jobs:
             const startedAt = Date.now();
             const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-            async function verdict(sha) {
+            async function verdict(sha, prNumber, allowApprove) {
               const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
                 { owner, repo, head_sha: sha, per_page: 100 });
+              if (allowApprove) {
+                // A branch update made with GITHUB_TOKEN leaves its new runs
+                // held at action_required; approve them so the checks run.
+                const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
+                if (held.length) {
+                  for (const run of held) {
+                    try {
+                      await github.rest.actions.approveWorkflowRun({ owner, repo, run_id: run.id });
+                      core.info(`#${prNumber}: approved ${run.name} (${run.id})`);
+                    } catch (e) {
+                      core.warning(`#${prNumber}: could not approve ${run.name} (${run.id}): ${e.message}`);
+                    }
+                  }
+                  return { reason: `pending: approved ${held.length} workflow run(s)` };
+                }
+              }
               const ignored = new Set([selfRun]);
               const latest = new Map();
               const keyOf = (run) => `${run.workflow_id}:${run.event}`;
@@ -94,6 +112,46 @@ jobs:
               return { reason: null };
             }
 
+            // Workflow runs created by a GITHUB_TOKEN push (our update-branch)
+            // are held at action_required until approved. Approve every held run
+            // of the new head so the PR's checks run against the current base.
+            async function approveUpdatedBranch(prNumber, oldSha) {
+              let newSha = null;
+              for (let i = 0; i < 20; i++) {
+                try {
+                  const fresh = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
+                  if (fresh.head.sha !== oldSha) { newSha = fresh.head.sha; break; }
+                } catch (e) { /* keep waiting */ }
+                await sleep(2000);
+              }
+              if (!newSha) {
+                core.warning(`#${prNumber}: branch update did not report a new head`);
+                return;
+              }
+              let quiet = 0;
+              for (let i = 0; i < 10; i++) {
+                const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
+                  { owner, repo, head_sha: newSha, per_page: 100 });
+                if (runs.length === 0) { await sleep(3000); continue; }
+                const held = runs.filter((run) => run.conclusion === 'action_required' || run.status === 'waiting');
+                for (const run of held) {
+                  try {
+                    await github.rest.actions.approveWorkflowRun({ owner, repo, run_id: run.id });
+                    core.info(`#${prNumber}: approved ${run.name} (${run.id})`);
+                  } catch (e) {
+                    core.warning(`#${prNumber}: could not approve ${run.name} (${run.id}): ${e.message}`);
+                  }
+                }
+                if (held.length === 0) {
+                  quiet++;
+                  if (quiet >= 2) break;
+                } else {
+                  quiet = 0;
+                }
+                await sleep(3000);
+              }
+            }
+
             const handled = new Set();
             const merged = [];
             while (true) {
@@ -126,7 +184,7 @@ jobs:
                 }
                 if (fresh.state !== 'open' || fresh.draft) continue;
                 const sha = fresh.head.sha;
-                const v = await verdict(sha);
+                const v = await verdict(sha, pr.number, pr.user.login === 'dependabot[bot]');
                 if (v.settling) {
                   core.info(`#${pr.number} @ ${sha.slice(0, 7)}: waiting for checks to settle`);
                   sawSettling = true;
@@ -148,6 +206,7 @@ jobs:
                     try {
                       await github.rest.pulls.updateBranch({ owner, repo, pull_number: pr.number });
                       core.info(`#${pr.number}: behind the base branch; updated, waiting for its checks`);
+                      await approveUpdatedBranch(pr.number, sha);
                     } catch (ue) {
                       core.warning(`#${pr.number}: behind the base branch; update failed: ${ue.message}`);
                     }
