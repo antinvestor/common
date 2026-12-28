@@ -1,11 +1,14 @@
 name: Auto-Merge Labeled PRs
 on:
-  # Run as soon as a PR's CI finishes, so a Dependabot PR merges promptly.
-  # List the workflows in this repo that run on pull requests.
+  # Run as soon as a Dependabot PR's CI finishes, so it merges promptly.
+  # List the workflows in this repo that run on pull requests. The branches
+  # filter keeps runs on main and other branches from being created at all.
   workflow_run:
     workflows:
       - "CI"
     types: [completed]
+    branches:
+      - "dependabot/**"
   schedule:
     # Offset from :00 (busiest for scheduled runs); vary the minutes per repo.
     - cron: "7,27,47 * * * *"

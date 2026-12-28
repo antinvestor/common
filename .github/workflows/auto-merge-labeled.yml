@@ -7,6 +7,10 @@ on:
 # runs at action_required and this workflow approves them). They should run
 # this on `workflow_run` as well as on a schedule so a Dependabot PR is merged
 # as soon as its checks finish, not at the next scheduled sweep.
+#
+# Callers must NOT put a job-level `if:` on this workflow: GitHub emails every
+# skipped run as "No jobs were run". The script below decides for itself and
+# exits successfully when an event is not relevant.
 permissions:
   actions: write
   checks: read
@@ -33,6 +37,26 @@ jobs:
           retry-exempt-status-codes: 400,401,403,404,405,409,422
           script: |
             const { owner, repo } = context.repo;
+            // Decide on the event here, not with a job-level `if:`. A skipped
+            // job makes GitHub email "No jobs were run" for every run that did
+            // not match, which was extremely noisy. Returning succeeds quietly.
+            if (context.eventName === 'pull_request') {
+              const label = context.payload.label && context.payload.label.name;
+              if (label !== 'auto-merge') {
+                core.info(`label "${label}" added; only auto-merge triggers the sweep`);
+                return;
+              }
+            }
+            if (context.eventName === 'workflow_run') {
+              const triggering = context.payload.workflow_run || {};
+              const branch = String(triggering.head_branch || '');
+              const fromDependabot = branch.startsWith('dependabot/');
+              const fromPullRequest = triggering.event === 'pull_request' || triggering.event === 'pull_request_target';
+              if (!fromDependabot && !fromPullRequest) {
+                core.info(`workflow_run for "${branch}" (${triggering.event}) is not a Dependabot PR run; nothing to do`);
+                return;
+              }
+            }
             const selfRun = String(context.runId);
             const autoMerge = /^antinvestor\/common\/\.github\/workflows\/(dependabot-auto-merge|auto-merge-labeled)\.yml@/;
             const autoMergeNames = new Set(['Auto-Merge Labeled PRs', 'Dependabot Auto-Merge']);
