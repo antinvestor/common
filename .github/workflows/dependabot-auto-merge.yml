@@ -8,18 +8,23 @@ permissions:
 
 # Approves Dependabot PRs only. Merging is done by auto-merge-labeled.yml,
 # which merges a Dependabot PR once every check on its head has passed.
+#
+# The job always runs and the Dependabot check sits on the steps: a job-level
+# `if:` would skip the only job on every other PR, and GitHub emails skipped
+# runs as "No jobs were run".
 jobs:
   approve:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
     steps:
       - uses: dependabot/fetch-metadata@v2
+        if: github.actor == 'dependabot[bot]'
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       # An approval is a convenience (no required reviews in these repos); a
       # repository that does not let Actions approve must not leave a failed
       # check behind that blocks the auto-merge sweep.
       - name: Approve the pull request
+        if: github.actor == 'dependabot[bot]'
         continue-on-error: true
         run: gh pr review --approve "$PR_URL"
         env:
