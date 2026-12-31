@@ -77,6 +77,7 @@ func TestCatalogContainsCanonicalPlatformServices(t *testing.T) {
 		servicecatalog.ServiceLedger:                     "/ledger",
 		servicecatalog.ServiceLimits:                     "/limits",
 		servicecatalog.ServiceLoans:                      "/loans",
+		servicecatalog.ServiceMailbox:                    "/mailbox",
 		servicecatalog.ServiceManufacturing:              "/manufacturing",
 		servicecatalog.ServiceMatching:                   "/matching",
 		servicecatalog.ServiceNotification:               "/notification",
@@ -111,7 +112,7 @@ func TestCatalogContainsCanonicalPlatformServices(t *testing.T) {
 
 	catalog, err := servicecatalog.New("https://api.example.org")
 	require.NoError(t, err)
-	require.Len(t, expected, 49)
+	require.Len(t, expected, 50)
 
 	for serviceID, audiencePath := range expected {
 		audience, audienceErr := catalog.Audience(serviceID)
