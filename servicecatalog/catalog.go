@@ -31,6 +31,7 @@ const (
 	ServiceLedger                     ServiceID = "ledger"
 	ServiceLimits                     ServiceID = "limits"
 	ServiceLoans                      ServiceID = "loans"
+	ServiceMailbox                    ServiceID = "mailbox"
 	ServiceManufacturing              ServiceID = "manufacturing"
 	ServiceMatching                   ServiceID = "matching"
 	ServiceNotification               ServiceID = "notification"
@@ -89,6 +90,7 @@ var definitions = map[ServiceID]Definition{
 	ServiceLedger:                     {ID: ServiceLedger, AudiencePath: "/ledger"},
 	ServiceLimits:                     {ID: ServiceLimits, AudiencePath: "/limits"},
 	ServiceLoans:                      {ID: ServiceLoans, AudiencePath: "/loans"},
+	ServiceMailbox:                    {ID: ServiceMailbox, AudiencePath: "/mailbox"},
 	ServiceManufacturing:              {ID: ServiceManufacturing, AudiencePath: "/manufacturing"},
 	ServiceMatching:                   {ID: ServiceMatching, AudiencePath: "/matching"},
 	ServiceNotification:               {ID: ServiceNotification, AudiencePath: "/notification"},
